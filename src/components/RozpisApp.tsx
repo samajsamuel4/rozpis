@@ -1002,28 +1002,14 @@ export default function RozpisApp() {
                       zu
                     </span>
                   ) : null}
-                  {showRes ? (
-                    <span
-                      className="chip"
-                      style={{
-                        background: "var(--reserve-soft)",
-                        color: "#efd89a",
-                        border:
-                          "1px solid color-mix(in srgb, var(--reserve) 40%, transparent)",
-                      }}
-                      title={`${dayRes!.count} Reservierung(en), ${dayRes!.guests} Gäste`}
-                    >
-                      {dayRes!.guests}G
-                    </span>
-                  ) : null}
                   {filterPersonId != null
                     ? dayShifts.slice(0, 1).map((s) => (
                         <span
                           key={s.id}
                           className="chip chip-work-time"
-                          title={`${s.start_time}–${s.end_time}`}
+                          title={`Von ${s.start_time} bis ${s.end_time}`}
                         >
-                          {s.start_time}
+                          {s.start_time}–{s.end_time}
                         </span>
                       ))
                     : null}
@@ -1064,6 +1050,20 @@ export default function RozpisApp() {
                         </span>
                       ) : null}
                     </div>
+                  ) : null}
+                  {showRes ? (
+                    <span
+                      className="chip chip-reserve-below"
+                      style={{
+                        background: "var(--reserve-soft)",
+                        color: "#efd89a",
+                        border:
+                          "1px solid color-mix(in srgb, var(--reserve) 40%, transparent)",
+                      }}
+                      title={`${dayRes!.count} Reservierung(en), ${dayRes!.guests} Gäste`}
+                    >
+                      {dayRes!.guests}G
+                    </span>
                   ) : null}
                 </div>
               </button>
