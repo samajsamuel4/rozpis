@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { assertCanAccess, assertCanMutate } from "@/lib/access";
+import {
+  hashLoginCode,
+  MIN_CODE_LENGTH,
+  requireAccess,
+  requireAdmin,
+} from "@/lib/access";
 import { sql } from "@/lib/db";
 import type { Person } from "@/lib/types";
 
@@ -23,27 +28,78 @@ function normalizeTime(value: string | undefined, fallback: string): string {
   return TIME_RE.test(v) ? v : fallback;
 }
 
-/** Roster read requires the same team EDIT_CODE as the entry gate. */
+async function loginCodeConflict(
+  hash: string,
+  excludeId?: number,
+): Promise<boolean> {
+  const rows = excludeId
+    ? await sql<{ c: number }>(
+        `select count(*)::int as c from people
+         where login_code_hash = $1 and id <> $2`,
+        [hash, excludeId],
+      )
+    : await sql<{ c: number }>(
+        `select count(*)::int as c from people where login_code_hash = $1`,
+        [hash],
+      );
+  return (rows[0]?.c ?? 0) > 0;
+}
+
+function parseLoginCode(
+  raw: string | null | undefined,
+):
+  | { ok: true; hash: string | null; clear: boolean }
+  | { ok: false; error: string } {
+  if (raw === undefined) {
+    return { ok: true, hash: null, clear: false };
+  }
+  if (raw === null || raw.trim() === "") {
+    return { ok: true, hash: null, clear: true };
+  }
+  const code = raw.trim();
+  if (code.length < MIN_CODE_LENGTH) {
+    return {
+      ok: false,
+      error: `Login-Code muss mindestens ${MIN_CODE_LENGTH} Zeichen haben.`,
+    };
+  }
+  if (code.length > 64) {
+    return { ok: false, error: "Login-Code ist zu lang." };
+  }
+  const admin = process.env.EDIT_CODE?.trim() ?? "";
+  if (admin && code === admin) {
+    return {
+      ok: false,
+      error: "Login-Code darf nicht dem Admin-Code entsprechen.",
+    };
+  }
+  return { ok: true, hash: hashLoginCode(code), clear: false };
+}
+
+/** Roster read: any authenticated user (admin or staff). */
 export async function GET(request: NextRequest) {
-  const denied = await assertCanAccess(request);
-  if (denied) return denied;
+  const auth = await requireAccess(request);
+  if (!auth.ok) return auth.response;
 
   const people = await sql<Person>(
-    `select id, name, color, work_start, work_end, created_at::text
+    `select id, name, color, work_start, work_end, created_at::text,
+            (login_code_hash is not null) as has_login_code
      from people order by name`,
   );
   return NextResponse.json(people);
 }
 
+/** Create colleague — admin only. Optional personal login_code. */
 export async function POST(request: NextRequest) {
-  const denied = await assertCanMutate(request);
-  if (denied) return denied;
+  const auth = await requireAdmin(request);
+  if (!auth.ok) return auth.response;
 
   const body = (await request.json()) as {
     name?: string;
     color?: string;
     work_start?: string;
     work_end?: string;
+    login_code?: string | null;
   };
   const name = body.name?.trim() ?? "";
   if (!name) {
@@ -51,20 +107,34 @@ export async function POST(request: NextRequest) {
   }
   const workStart = normalizeTime(body.work_start, "08:00");
   const workEnd = normalizeTime(body.work_end, "16:00");
+  const parsed = parseLoginCode(body.login_code);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: 400 });
+  }
+  if (parsed.hash && (await loginCodeConflict(parsed.hash))) {
+    return NextResponse.json(
+      { error: "Dieser Login-Code ist schon vergeben." },
+      { status: 409 },
+    );
+  }
+
   const count = await sql<{ c: number }>("select count(*)::int as c from people");
   const color =
     body.color?.trim() || COLORS[(count[0]?.c ?? 0) % COLORS.length];
   const rows = await sql<Person>(
-    `insert into people (name, color, work_start, work_end) values ($1, $2, $3, $4)
-     returning id, name, color, work_start, work_end, created_at::text`,
-    [name, color, workStart, workEnd],
+    `insert into people (name, color, work_start, work_end, login_code_hash)
+     values ($1, $2, $3, $4, $5)
+     returning id, name, color, work_start, work_end, created_at::text,
+               (login_code_hash is not null) as has_login_code`,
+    [name, color, workStart, workEnd, parsed.hash],
   );
   return NextResponse.json(rows[0], { status: 201 });
 }
 
+/** Update colleague — admin only. Pass login_code to set/change; "" to clear. */
 export async function PATCH(request: NextRequest) {
-  const denied = await assertCanMutate(request);
-  if (denied) return denied;
+  const auth = await requireAdmin(request);
+  if (!auth.ok) return auth.response;
 
   const body = (await request.json()) as {
     id?: number;
@@ -72,6 +142,7 @@ export async function PATCH(request: NextRequest) {
     color?: string;
     work_start?: string;
     work_end?: string;
+    login_code?: string | null;
   };
   if (!body.id) {
     return NextResponse.json({ error: "ID fehlt" }, { status: 400 });
@@ -86,18 +157,57 @@ export async function PATCH(request: NextRequest) {
     body.work_end !== undefined
       ? normalizeTime(body.work_end, "16:00")
       : undefined;
-  if (!name && !color && workStart === undefined && workEnd === undefined) {
+
+  const hasLoginField = Object.prototype.hasOwnProperty.call(body, "login_code");
+  const parsed = hasLoginField
+    ? parseLoginCode(body.login_code)
+    : ({ ok: true, hash: null, clear: false } as const);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: 400 });
+  }
+  if (
+    hasLoginField &&
+    parsed.hash &&
+    (await loginCodeConflict(parsed.hash, body.id))
+  ) {
+    return NextResponse.json(
+      { error: "Dieser Login-Code ist schon vergeben." },
+      { status: 409 },
+    );
+  }
+
+  if (
+    !name &&
+    !color &&
+    workStart === undefined &&
+    workEnd === undefined &&
+    !hasLoginField
+  ) {
     return NextResponse.json({ error: "Nichts zu ändern" }, { status: 400 });
   }
+
   const rows = await sql<Person>(
     `update people set
        name = coalesce($2, name),
        color = coalesce($3, color),
        work_start = coalesce($4, work_start),
-       work_end = coalesce($5, work_end)
+       work_end = coalesce($5, work_end),
+       login_code_hash = case
+         when $6::boolean then $7
+         else login_code_hash
+       end
      where id = $1
-     returning id, name, color, work_start, work_end, created_at::text`,
-    [body.id, name ?? null, color ?? null, workStart ?? null, workEnd ?? null],
+     returning id, name, color, work_start, work_end, created_at::text,
+               (login_code_hash is not null) as has_login_code`,
+    [
+      body.id,
+      name ?? null,
+      color ?? null,
+      workStart ?? null,
+      workEnd ?? null,
+      hasLoginField,
+      hasLoginField ? (parsed.clear ? null : parsed.hash) : null,
+    ],
   );
   if (!rows[0]) {
     return NextResponse.json({ error: "Nicht gefunden" }, { status: 404 });
@@ -105,9 +215,10 @@ export async function PATCH(request: NextRequest) {
   return NextResponse.json(rows[0]);
 }
 
+/** Delete colleague — admin only. */
 export async function DELETE(request: NextRequest) {
-  const denied = await assertCanMutate(request);
-  if (denied) return denied;
+  const auth = await requireAdmin(request);
+  if (!auth.ok) return auth.response;
 
   const id = Number(request.nextUrl.searchParams.get("id"));
   if (!id) {

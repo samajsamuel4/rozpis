@@ -1,13 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { assertCanMutate } from "@/lib/access";
+import { assertPersonScope, requireMutate } from "@/lib/access";
 import { sql } from "@/lib/db";
 import type { Shift } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
-  const denied = await assertCanMutate(request);
-  if (denied) return denied;
+  const auth = await requireMutate(request);
+  if (!auth.ok) return auth.response;
 
   const body = (await request.json()) as {
     person_id?: number;
@@ -22,6 +22,9 @@ export async function POST(request: NextRequest) {
       { status: 400 },
     );
   }
+  const scope = assertPersonScope(auth.session, body.person_id);
+  if (scope) return scope;
+
   const start = body.start_time?.trim() || "08:00";
   const end = body.end_time?.trim() || "16:00";
   const note = body.note?.trim() ?? "";
@@ -42,18 +45,29 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const denied = await assertCanMutate(request);
-  if (denied) return denied;
+  const auth = await requireMutate(request);
+  if (!auth.ok) return auth.response;
 
   const id = Number(request.nextUrl.searchParams.get("id"));
   const personId = Number(request.nextUrl.searchParams.get("person_id"));
   const workDate = request.nextUrl.searchParams.get("work_date");
 
   if (id) {
+    const existing = await sql<{ person_id: number }>(
+      "select person_id from shifts where id = $1",
+      [id],
+    );
+    if (!existing[0]) {
+      return NextResponse.json({ error: "Nicht gefunden" }, { status: 404 });
+    }
+    const scope = assertPersonScope(auth.session, existing[0].person_id);
+    if (scope) return scope;
     await sql("delete from shifts where id = $1", [id]);
     return new NextResponse(null, { status: 204 });
   }
   if (personId && workDate) {
+    const scope = assertPersonScope(auth.session, personId);
+    if (scope) return scope;
     await sql(
       "delete from shifts where person_id = $1 and work_date = $2::date",
       [personId, workDate],

@@ -47,12 +47,13 @@ async function seedSample(db: PGlite): Promise<void> {
   );
   if ((existing.rows[0]?.c ?? 0) > 0) return;
 
+  // Sample personal login hashes for samuel-demo1 / maria-demo1 / peter-demo1 / jana-demo1
   await db.exec(`
-    insert into people (name, color) values
-      ('Samuel', '#2f6f5e'),
-      ('Mária', '#3d5a80'),
-      ('Peter', '#8b5e3c'),
-      ('Jana', '#5c4d7a');
+    insert into people (name, color, login_code_hash) values
+      ('Samuel', '#2f6f5e', '5065fa1a29d1f02724332a63341fa51aca0ca1364b9f7997b055f3bf614ca5b4'),
+      ('Mária', '#3d5a80', 'abb9060d0fcdf79927fd4fc2f48544c5f192a3b528d7c8578aed0dd94059d884'),
+      ('Peter', '#8b5e3c', '64c4b4e48b35c82a23b025e76d5d3bc73a77b270eaa26ff9456d202089e89abd'),
+      ('Jana', '#5c4d7a', 'dfc32ed3594f792342e262e274e883e9ed82c4b617d33266c407d34ec13c44ac');
   `);
 
   const people = await db.query<{ id: number; name: string }>(

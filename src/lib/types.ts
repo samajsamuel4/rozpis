@@ -5,7 +5,13 @@ export type Person = {
   work_start: string;
   work_end: string;
   created_at: string;
+  /** True when admin has set a personal login code (hash never exposed). */
+  has_login_code?: boolean;
 };
+
+export type AuthInfo =
+  | { role: "admin"; personId: null; personName: null }
+  | { role: "staff"; personId: number; personName: string };
 
 export type Shift = {
   id: number;
@@ -54,11 +60,12 @@ export type AppState = {
   sampleMode: boolean;
   /** Non-secret build stamp for deploy/review freshness. */
   build?: string;
+  /** Who unlocked: admin EDIT_CODE or personal staff code. */
+  auth?: AuthInfo;
   people: Person[];
   shifts: Shift[];
   /** Leave notes omitted on public reads (no note key). */
   leave: Array<Omit<LeaveRequest, "note"> & { note?: string }>;
-  /** Empty for public reads; full rows only with valid X-Edit-Code. */
   reservations: Reservation[];
   /** Per-day guest totals (safe for public calendar chips). */
   reservationTotals: ReservationDayTotal[];
