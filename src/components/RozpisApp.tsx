@@ -672,39 +672,39 @@ export default function RozpisApp() {
         </div>
       ) : null}
 
-      <header className="anim-rise mb-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="eyebrow mb-1">Restaurant Fitz</p>
-            <h1 className="brand-title text-[clamp(2.4rem,12vw,3.2rem)]">
-              FitzTeam
-            </h1>
-          </div>
-          <CountdownCorner countdown={countdown} onLock={lockEditing} />
+      <header className="app-header anim-rise mb-3">
+        <div className="app-header-brand">
+          <p className="eyebrow mb-1">Restaurant Fitz</p>
+          <h1 className="brand-title text-[clamp(2.35rem,11vw,3rem)]">
+            FitzTeam
+          </h1>
+          {state?.sampleMode ? (
+            <p className="mt-1.5 text-sm text-[var(--gold)]">
+              Beispieldaten (lokal)
+            </p>
+          ) : null}
         </div>
-        {state?.sampleMode ? (
-          <p className="mt-1.5 text-sm text-[var(--gold)]">Beispieldaten (lokal)</p>
-        ) : null}
+        <CountdownCorner countdown={countdown} onLock={lockEditing} />
       </header>
 
       <nav className="action-grid anim-rise mb-3" aria-label="Aktionen">
         <button
           type="button"
-          className="btn btn-accent"
+          className="btn btn-action btn-action-einkauf"
           onClick={() => setModal({ type: "shopping" })}
         >
           Einkauf
         </button>
         <button
           type="button"
-          className="btn btn-reserve"
+          className="btn btn-action btn-action-reserve"
           onClick={() => setModal({ type: "reservation" })}
         >
           Reservierung
         </button>
         <button
           type="button"
-          className="btn btn-leave"
+          className="btn btn-action btn-action-frei"
           onClick={() => setModal({ type: "leave" })}
           disabled={(state?.people.length ?? 0) === 0}
         >
@@ -712,7 +712,7 @@ export default function RozpisApp() {
         </button>
         <button
           type="button"
-          className="btn btn-team"
+          className="btn btn-action btn-action-team"
           onClick={() => setModal({ type: "people" })}
         >
           Team
