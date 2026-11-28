@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertCanMutate } from "@/lib/access";
+import { clearShiftsForLeave } from "@/lib/defaultShifts";
 import { sql } from "@/lib/db";
 import type { LeaveRequest, LeaveType } from "@/lib/types";
 
@@ -51,6 +52,8 @@ export async function POST(request: NextRequest) {
       leaveType,
     ],
   );
+  // Frei replaces default Arbeit for those days.
+  await clearShiftsForLeave(body.person_id, body.start_date, body.end_date);
   return NextResponse.json(rows[0], { status: 201 });
 }
 
@@ -80,5 +83,13 @@ export async function PATCH(request: NextRequest) {
   if (!rows[0]) {
     return NextResponse.json({ error: "Nicht gefunden" }, { status: 404 });
   }
+  if (body.status === "pending" || body.status === "approved") {
+    await clearShiftsForLeave(
+      rows[0].person_id,
+      rows[0].start_date,
+      rows[0].end_date,
+    );
+  }
+  // cancelled → default Arbeit returns on next /api/state ensure
   return NextResponse.json(rows[0]);
 }
