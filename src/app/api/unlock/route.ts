@@ -5,36 +5,28 @@ import { sql } from "@/lib/db";
 export const dynamic = "force-dynamic";
 
 /**
- * Verify admin EDIT_CODE or a personal staff login code.
- * Body: { asAdmin?: true } or { personId: number }.
+ * Unlock with personal code for a selected person, or admin EDIT_CODE
+ * under any selected name (admin is never listed on the gate).
+ * Body: { personId?: number }.
  */
 export async function POST(request: NextRequest) {
   const auth = await requireUnlock(request);
   if (!auth.ok) return auth.response;
 
-  let body: { personId?: number | null; asAdmin?: boolean } = {};
+  let body: { personId?: number | null } = {};
   try {
     body = (await request.json()) as typeof body;
   } catch {
     body = {};
   }
 
-  const wantAdmin =
-    body.asAdmin === true ||
-    body.personId === null ||
-    body.personId === undefined;
   const personId =
-    !wantAdmin && Number.isFinite(Number(body.personId))
+    body.personId != null && Number.isFinite(Number(body.personId))
       ? Number(body.personId)
       : null;
 
-  if (wantAdmin || personId == null) {
-    if (auth.session.role !== "admin") {
-      return NextResponse.json(
-        { error: "Admin-Code ungültig. Persönlichen Login über den Namen wählen." },
-        { status: 401 },
-      );
-    }
+  // Universal admin secret works with any (or no) selected name.
+  if (auth.session.role === "admin") {
     return NextResponse.json({
       ok: true,
       role: "admin" as const,
@@ -43,13 +35,10 @@ export async function POST(request: NextRequest) {
     });
   }
 
-  if (auth.session.role === "admin") {
+  if (personId == null) {
     return NextResponse.json(
-      {
-        error:
-          "Das ist der Admin-Code. Oben „Admin“ wählen, oder den persönlichen Code eingeben.",
-      },
-      { status: 401 },
+      { error: "Bitte zuerst einen Namen wählen." },
+      { status: 400 },
     );
   }
 

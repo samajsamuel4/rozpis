@@ -53,9 +53,7 @@ type GatePerson = {
   has_login_code: boolean;
 };
 
-type GateChoice =
-  | { kind: "admin" }
-  | { kind: "person"; personId: number };
+type GateChoice = { personId: number } | null;
 
 type Modal =
   | { type: "day"; date: string }
@@ -97,7 +95,8 @@ export default function RozpisApp() {
   const [gateBusy, setGateBusy] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
   const [gatePeople, setGatePeople] = useState<GatePerson[]>([]);
-  const [gateChoice, setGateChoice] = useState<GateChoice>({ kind: "admin" });
+  const [gateChoice, setGateChoice] = useState<GateChoice>(null);
+  const [gatePickerOpen, setGatePickerOpen] = useState(false);
   const [enterPhase, setEnterPhase] = useState<EnterPhase>("idle");
   const [kitchenOpen, setKitchenOpen] = useState(false);
   const logoPressRef = useRef<number | null>(null);
@@ -182,20 +181,21 @@ export default function RozpisApp() {
         setBooting(false);
         return false;
       }
+      if (!choice?.personId) {
+        setGateError("Bitte zuerst einen Namen wählen");
+        setBooting(false);
+        return false;
+      }
       setGateBusy(true);
       setGateError(null);
       try {
-        const body =
-          choice.kind === "admin"
-            ? { asAdmin: true }
-            : { personId: choice.personId };
         const res = await fetch("/api/unlock", {
           method: "POST",
           headers: {
             "content-type": "application/json",
             "x-edit-code": trimmed,
           },
-          body: JSON.stringify(body),
+          body: JSON.stringify({ personId: choice.personId }),
         });
         const j = (await res.json().catch(() => null)) as {
           error?: string;
@@ -233,6 +233,10 @@ export default function RozpisApp() {
           setFilterPersonId(nextAuth.personId);
           localStorage.setItem(WHO_KEY, String(nextAuth.personId));
           localStorage.setItem(FILTER_KEY, String(nextAuth.personId));
+        } else if (choice.personId) {
+          // Admin via EDIT_CODE — still remember who was selected on the gate.
+          setWhoId(choice.personId);
+          localStorage.setItem(WHO_KEY, String(choice.personId));
         }
         setEditCode(trimmed);
         setEditDraft(trimmed);
@@ -240,6 +244,7 @@ export default function RozpisApp() {
         sessionStorage.setItem(GATE_KEY, JSON.stringify(choice));
         setUnlocked(true);
         setGateError(null);
+        setGatePickerOpen(false);
         setEnterPhase(fromSession ? "done" : "zoom-in");
         // Pass code explicitly so the first load never races an empty header.
         void load(year, month, trimmed);
@@ -303,20 +308,28 @@ export default function RozpisApp() {
 
       if (cancelled) return;
       const savedChoiceRaw = sessionStorage.getItem(GATE_KEY) ?? "";
-      let choice: GateChoice = { kind: "admin" };
+      let choice: GateChoice = null;
       if (savedChoiceRaw) {
         try {
-          const parsed = JSON.parse(savedChoiceRaw) as GateChoice;
-          if (parsed?.kind === "admin" || parsed?.kind === "person") {
-            choice = parsed;
-            setGateChoice(parsed);
+          const parsed = JSON.parse(savedChoiceRaw) as
+            | GateChoice
+            | { kind?: string; personId?: number };
+          if (parsed && typeof parsed === "object" && "personId" in parsed) {
+            const id = Number(
+              (parsed as { personId?: number }).personId ??
+                (parsed as { kind?: string; personId?: number }).personId,
+            );
+            if (Number.isFinite(id)) {
+              choice = { personId: id };
+              setGateChoice(choice);
+            }
           }
         } catch {
           /* ignore */
         }
       }
       const saved = sessionStorage.getItem(EDIT_KEY) ?? "";
-      if (saved) {
+      if (saved && choice) {
         void enterWithCodeRef.current(saved, choice, true);
       } else {
         setBooting(false);
@@ -734,16 +747,9 @@ export default function RozpisApp() {
   }
 
   if (!unlocked) {
-    const selectedPerson =
-      gateChoice.kind === "person"
-        ? gatePeople.find((p) => p.id === gateChoice.personId)
-        : null;
-    const codeLabel =
-      gateChoice.kind === "admin"
-        ? "Admin-Code"
-        : selectedPerson
-          ? `Code für ${selectedPerson.name}`
-          : "Mein Code";
+    const selectedPerson = gateChoice
+      ? gatePeople.find((p) => p.id === gateChoice.personId) ?? null
+      : null;
     return (
       <div className="gate-shell">
         <div className="gate-panel gate-panel-center">
@@ -751,45 +757,8 @@ export default function RozpisApp() {
             FitzTeam
           </h1>
           <p className="gate-prompt mt-4">
-            Wer bist du? Dann deinen eigenen Code eingeben.
+            Namen wählen, dann Code eingeben.
           </p>
-          <div className="gate-who-grid mt-5" role="group" aria-label="Anmelden als">
-            <button
-              type="button"
-              className={`gate-who-chip${gateChoice.kind === "admin" ? " is-active" : ""}`}
-              onClick={() => setGateChoice({ kind: "admin" })}
-              disabled={gateBusy}
-            >
-              Admin
-            </button>
-            {gatePeople.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                className={`gate-who-chip${
-                  gateChoice.kind === "person" && gateChoice.personId === p.id
-                    ? " is-active"
-                    : ""
-                }`}
-                disabled={gateBusy || !p.has_login_code}
-                title={
-                  p.has_login_code
-                    ? p.name
-                    : "Noch kein Login — Admin setzt den Code unter Team"
-                }
-                onClick={() =>
-                  setGateChoice({ kind: "person", personId: p.id })
-                }
-              >
-                {p.name.split(" ")[0]}
-              </button>
-            ))}
-          </div>
-          {gatePeople.some((p) => !p.has_login_code) ? (
-            <p className="mt-3 max-w-[18rem] text-xs text-[var(--ink-muted)]">
-              Graue Namen: Admin muss zuerst unter Team einen Login-Code setzen.
-            </p>
-          ) : null}
           <form
             className="mt-6 flex w-full max-w-[20rem] flex-col gap-3"
             onSubmit={(e) => {
@@ -797,25 +766,41 @@ export default function RozpisApp() {
               void enterWithCode(editDraft, gateChoice);
             }}
           >
-            <label className="sr-only" htmlFor="team-code">
-              {codeLabel}
+            <label className="block text-left text-sm font-semibold text-[var(--ink-soft)]">
+              Name
+              <button
+                type="button"
+                className="field gate-name-field mt-1 flex min-h-[52px] w-full items-center justify-between px-4 text-left text-lg tracking-normal"
+                onClick={() => setGatePickerOpen(true)}
+                disabled={gateBusy}
+              >
+                <span
+                  className={
+                    selectedPerson ? "text-[var(--ink)]" : "text-[var(--ink-muted)]"
+                  }
+                >
+                  {selectedPerson?.name ?? "Tippen zum Auswählen…"}
+                </span>
+                <span aria-hidden className="text-[var(--gold)]">
+                  ▾
+                </span>
+              </button>
             </label>
-            <p className="text-sm font-semibold text-[var(--ink-soft)]">
-              {codeLabel}
-            </p>
-            <input
-              id="team-code"
-              className="field gate-field min-h-[56px] px-4 text-center text-2xl tracking-[0.35em]"
-              type="password"
-              inputMode="text"
-              autoComplete="current-password"
-              autoFocus
-              maxLength={64}
-              placeholder="········"
-              value={editDraft}
-              onChange={(e) => setEditDraft(e.target.value)}
-              disabled={gateBusy}
-            />
+            <label className="block text-left text-sm font-semibold text-[var(--ink-soft)]">
+              Code
+              <input
+                id="team-code"
+                className="field gate-field mt-1 min-h-[56px] px-4 text-center text-2xl tracking-[0.35em]"
+                type="password"
+                inputMode="text"
+                autoComplete="current-password"
+                maxLength={64}
+                placeholder="········"
+                value={editDraft}
+                onChange={(e) => setEditDraft(e.target.value)}
+                disabled={gateBusy || !gateChoice}
+              />
+            </label>
             {gateError ? (
               <p className="text-sm text-[#ffc9c9]" role="alert">
                 {gateError}
@@ -824,15 +809,69 @@ export default function RozpisApp() {
             <button
               type="submit"
               className="btn btn-primary min-h-[52px] text-base"
-              disabled={
-                gateBusy ||
-                (gateChoice.kind === "person" && !selectedPerson?.has_login_code)
-              }
+              disabled={gateBusy || !gateChoice || !editDraft.trim()}
             >
               {gateBusy ? "Prüfen…" : "Öffnen"}
             </button>
           </form>
         </div>
+
+        {gatePickerOpen ? (
+          <div
+            className="gate-picker-backdrop"
+            onClick={() => setGatePickerOpen(false)}
+            role="presentation"
+          >
+            <div
+              className="gate-picker-sheet"
+              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Namen wählen"
+            >
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="section-title text-xl">Wer bist du?</h2>
+                <button
+                  type="button"
+                  className="btn btn-ghost px-3"
+                  onClick={() => setGatePickerOpen(false)}
+                >
+                  ✕
+                </button>
+              </div>
+              <ul className="gate-picker-list">
+                {gatePeople.length === 0 ? (
+                  <li className="text-sm text-[var(--ink-muted)]">
+                    Noch keine Kollegen — Admin legt sie unter Team an.
+                  </li>
+                ) : (
+                  gatePeople.map((p) => (
+                    <li key={p.id}>
+                      <button
+                        type="button"
+                        className={`gate-picker-item${
+                          gateChoice?.personId === p.id ? " is-active" : ""
+                        }`}
+                        onClick={() => {
+                          setGateChoice({ personId: p.id });
+                          setGatePickerOpen(false);
+                          setGateError(null);
+                        }}
+                      >
+                        <span>{p.name}</span>
+                        {!p.has_login_code ? (
+                          <span className="text-xs text-[var(--ink-muted)]">
+                            kein Login-Code
+                          </span>
+                        ) : null}
+                      </button>
+                    </li>
+                  ))
+                )}
+              </ul>
+            </div>
+          </div>
+        ) : null}
       </div>
     );
   }
