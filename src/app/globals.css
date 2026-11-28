@@ -1301,123 +1301,188 @@ a {
   cursor: default;
 }
 
-.snake-backdrop {
+.kitchen-backdrop {
   z-index: 80;
 }
 
-.snake-sheet {
+.kitchen-sheet {
   max-width: 26rem;
-  max-height: min(92dvh, 760px);
+  max-height: min(94dvh, 820px);
   overflow: auto;
 }
 
-.snake-scorebar {
+.kitchen-progress {
+  margin-bottom: 0.85rem;
+  padding: 0.75rem 0.85rem;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.kitchen-progress-top {
   display: flex;
   justify-content: space-between;
   gap: 0.75rem;
+  font-size: 0.9rem;
+  color: var(--ink-soft);
+}
+
+.kitchen-xp-track {
+  margin-top: 0.45rem;
+  height: 0.45rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.kitchen-xp-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--emerald-bright), var(--gold));
+  transition: width 0.25s ease;
+}
+
+.kitchen-progress-meta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.4rem 0.75rem;
+  margin-top: 0.45rem;
+  font-size: 0.72rem;
+  color: var(--ink-muted);
+}
+
+.kitchen-toast {
+  margin: 0 0 0.75rem;
+  padding: 0.55rem 0.75rem;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--gold) 40%, transparent);
+  background: color-mix(in srgb, var(--gold) 16%, transparent);
+  color: #f6e7b8;
+  font-size: 0.88rem;
+  font-weight: 650;
+}
+
+.kitchen-intro p {
+  margin: 0 0 0.75rem;
+  font-size: 0.92rem;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.kitchen-unlock-list {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+
+.kitchen-unlock-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.35rem;
+  min-height: 42px;
+  padding: 0.45rem 0.55rem;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.kitchen-unlock-list li.is-locked {
+  opacity: 0.45;
+}
+
+.kitchen-hud {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
   margin-bottom: 0.65rem;
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   font-weight: 650;
   color: var(--ink-soft);
 }
 
-.snake-dir-hint {
-  color: var(--gold);
-  min-width: 1.2rem;
-  text-align: right;
-}
-
-.snake-board {
-  position: relative;
-  display: grid;
-  width: 100%;
-  aspect-ratio: 12 / 16;
-  max-height: min(52dvh, 420px);
-  margin-inline: auto;
-  border-radius: 14px;
+.kitchen-order {
+  margin-bottom: 0.75rem;
+  padding: 0.85rem 0.9rem;
+  border-radius: 16px;
   border: 1px solid var(--line-strong);
-  background:
-    linear-gradient(180deg, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.55)),
-    color-mix(in srgb, var(--emerald) 12%, transparent);
-  overflow: hidden;
-  touch-action: none;
+  background: rgba(0, 0, 0, 0.28);
+  text-align: center;
+  transition:
+    border-color 0.15s ease,
+    background 0.15s ease;
 }
 
-.snake-cell {
-  border: 1px solid rgba(243, 235, 224, 0.03);
+.kitchen-order.is-ok {
+  border-color: color-mix(in srgb, var(--work) 55%, transparent);
+  background: color-mix(in srgb, var(--work) 14%, transparent);
 }
 
-.snake-cell.is-body {
-  background: color-mix(in srgb, var(--work) 72%, #0a1a12);
-  border-radius: 3px;
+.kitchen-order.is-bad {
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
 }
 
-.snake-cell.is-head {
-  background: var(--work);
-  border-radius: 4px;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--gold) 35%, transparent);
+.kitchen-order-label {
+  margin: 0;
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
 }
 
-.snake-cell.is-food {
-  background: var(--gold);
+.kitchen-order-name {
+  margin: 0.25rem 0 0.65rem;
+  font-size: 1.55rem;
+  font-weight: 750;
+  color: var(--ink);
+}
+
+.kitchen-timer-track {
+  height: 0.35rem;
   border-radius: 999px;
-  transform: scale(0.72);
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
 }
 
-.snake-overlay {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 0.35rem;
-  background: rgba(8, 6, 5, 0.72);
-  font-size: 1.35rem;
-  font-weight: 700;
-  color: var(--ink);
+.kitchen-timer-fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--gold);
+  transition: width 0.04s linear;
 }
 
-.snake-pad {
+.kitchen-choices {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  grid-template-rows: repeat(2, minmax(0, 1fr));
-  gap: 0.4rem;
-  margin-top: 0.85rem;
-  max-width: 14rem;
-  margin-inline: auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.55rem;
 }
 
-.snake-pad-btn {
-  min-height: 48px;
+.kitchen-choice {
+  min-height: 56px;
   border-radius: 14px;
   border: 1px solid var(--line-strong);
-  background: rgba(255, 255, 255, 0.05);
   color: var(--ink);
-  font-size: 1.1rem;
+  font-size: 1.05rem;
   font-weight: 700;
+  touch-action: manipulation;
 }
 
-.snake-pad-btn:active {
-  background: color-mix(in srgb, var(--gold) 22%, transparent);
+.kitchen-choice:active {
+  transform: scale(0.98);
 }
 
-.snake-pad-up {
-  grid-column: 2;
-  grid-row: 1;
+.kitchen-choice:disabled {
+  opacity: 0.55;
 }
 
-.snake-pad-left {
-  grid-column: 1;
-  grid-row: 2;
-}
-
-.snake-pad-down {
-  grid-column: 2;
-  grid-row: 2;
-}
-
-.snake-pad-right {
-  grid-column: 3;
-  grid-row: 2;
+.kitchen-over {
+  margin-top: 0.9rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--line);
+  text-align: center;
 }
