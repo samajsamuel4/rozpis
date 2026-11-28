@@ -2,16 +2,20 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 
-/** Shared team EDIT_CODE minimum length (prefer 16+ random chars in secrets). */
+/** Min length for admin EDIT_CODE and personal login codes. Prefer 16+ for admin. */
 export const MIN_CODE_LENGTH = 8;
 /** Non-secret build stamp for deploy freshness. */
-export const ACCESS_BUILD = "2026-11-28-r10-per-client-rate";
+export const ACCESS_BUILD = "2026-11-29-r11-personal-login";
 
 const FAIL_WINDOW_MS = 15 * 60 * 1000;
 const FAIL_MAX = 5;
 const LOCK_MS = 15 * 60 * 1000;
 const MUTATE_WINDOW_MS = 60 * 1000;
 const MUTATE_MAX = 40;
+
+export type AuthSession =
+  | { role: "admin" }
+  | { role: "staff"; personId: number; personName: string };
 
 type RateRow = {
   bucket: string;
@@ -161,6 +165,11 @@ function codesMatch(provided: string, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
+/** SHA-256 hex digest for storing / comparing personal login codes. */
+export function hashLoginCode(code: string): string {
+  return createHash("sha256").update(code, "utf8").digest("hex");
+}
+
 function requestHosts(request: NextRequest): Set<string> {
   const hosts = new Set<string>();
   const add = (raw: string | null) => {
@@ -248,119 +257,212 @@ export function assertSameOrigin(request: NextRequest): NextResponse | null {
   );
 }
 
+type AuthOk = { ok: true; session: AuthSession };
+type AuthFail = { ok: false; response: NextResponse };
+
 /**
- * Require valid EDIT_CODE for schedule reads (same-origin + per-client lockout).
- * Shared team code is intentional; use a long random secret in production.
+ * Resolve X-Edit-Code as either admin EDIT_CODE or a personal staff login code.
  */
-export async function assertCanAccess(
-  request: NextRequest,
-): Promise<NextResponse | null> {
-  const originBlock = assertSameOrigin(request);
-  if (originBlock) return originBlock;
-
-  const now = Date.now();
-  const bucket = authBucket(request);
-
-  const lockedUntil = await lockedUntilMs(bucket, now);
-  if (lockedUntil) return lockedResponse(lockedUntil, now);
-
+async function resolveCode(
+  provided: string,
+): Promise<AuthSession | null> {
   const expected = configuredEditCode();
-  if (!expected) {
-    return NextResponse.json(
-      {
-        error:
-          "Zugang deaktiviert: EDIT_CODE fehlt in den App-Einstellungen.",
-      },
-      { status: 503 },
-    );
-  }
-  if (expected.length < MIN_CODE_LENGTH) {
-    return NextResponse.json(
-      {
-        error: `EDIT_CODE muss mindestens ${MIN_CODE_LENGTH} Zeichen haben.`,
-      },
-      { status: 503 },
-    );
-  }
-
-  const provided = request.headers.get("x-edit-code")?.trim() ?? "";
-  if (!provided || !codesMatch(provided, expected)) {
-    if (provided) {
-      const until = await recordAuthFailure(bucket, now);
-      if (until) return lockedResponse(until, now);
+  if (expected && expected.length >= MIN_CODE_LENGTH) {
+    if (codesMatch(provided, expected)) {
+      return { role: "admin" };
     }
-    return NextResponse.json(
-      {
-        error: "Team-Code erforderlich (Header X-Edit-Code).",
-      },
-      { status: 401 },
-    );
   }
 
-  await clearAuthFailures(bucket);
+  const providedHash = hashLoginCode(provided);
+  const rows = await sql<{
+    id: number;
+    name: string;
+    login_code_hash: string;
+  }>(
+    `select id, name, login_code_hash from people
+     where login_code_hash is not null`,
+  );
+
+  let matched: { id: number; name: string } | null = null;
+  for (const row of rows) {
+    if (codesMatch(providedHash, row.login_code_hash)) {
+      matched = { id: row.id, name: row.name };
+    }
+  }
+  if (matched) {
+    return {
+      role: "staff",
+      personId: matched.id,
+      personName: matched.name,
+    };
+  }
   return null;
 }
 
-/**
- * Require EDIT_CODE on write routes.
- * CSRF + per-client mutation throttle.
- */
-export async function assertCanMutate(
+async function authenticate(
   request: NextRequest,
-): Promise<NextResponse | null> {
+  opts: { mutate: boolean; missingCodeError: string },
+): Promise<AuthOk | AuthFail> {
   const originBlock = assertSameOrigin(request);
-  if (originBlock) return originBlock;
+  if (originBlock) return { ok: false, response: originBlock };
 
   const now = Date.now();
   const aBucket = authBucket(request);
-  const mBucket = mutateBucket(request);
 
   const lockedUntil = await lockedUntilMs(aBucket, now);
-  if (lockedUntil) return lockedResponse(lockedUntil, now);
+  if (lockedUntil) {
+    return { ok: false, response: lockedResponse(lockedUntil, now) };
+  }
 
   const expected = configuredEditCode();
   if (!expected) {
-    return NextResponse.json(
-      {
-        error:
-          "Bearbeitung deaktiviert: EDIT_CODE fehlt in den App-Einstellungen.",
-      },
-      { status: 503 },
-    );
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          error:
+            "Zugang deaktiviert: EDIT_CODE fehlt in den App-Einstellungen.",
+        },
+        { status: 503 },
+      ),
+    };
   }
   if (expected.length < MIN_CODE_LENGTH) {
-    return NextResponse.json(
-      {
-        error: `EDIT_CODE muss mindestens ${MIN_CODE_LENGTH} Zeichen haben.`,
-      },
-      { status: 503 },
-    );
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          error: `EDIT_CODE muss mindestens ${MIN_CODE_LENGTH} Zeichen haben.`,
+        },
+        { status: 503 },
+      ),
+    };
   }
 
   const provided = request.headers.get("x-edit-code")?.trim() ?? "";
+  if (!provided || provided.length < MIN_CODE_LENGTH) {
+    if (provided) {
+      const until = await recordAuthFailure(aBucket, now);
+      if (until) {
+        return { ok: false, response: lockedResponse(until, now) };
+      }
+    }
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: opts.missingCodeError },
+        { status: 401 },
+      ),
+    };
+  }
 
-  if (!provided || !codesMatch(provided, expected)) {
+  const session = await resolveCode(provided);
+  if (!session) {
     const until = await recordAuthFailure(aBucket, now);
-    if (until) return lockedResponse(until, now);
-    return NextResponse.json(
-      {
-        error: "Für Änderungen Team-Code senden (Header X-Edit-Code).",
-      },
-      { status: 401 },
-    );
+    if (until) {
+      return { ok: false, response: lockedResponse(until, now) };
+    }
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: opts.missingCodeError },
+        { status: 401 },
+      ),
+    };
   }
 
   await clearAuthFailures(aBucket);
 
-  if (!(await recordMutation(mBucket, now))) {
-    return NextResponse.json(
-      { error: "Zu viele Änderungen. Bitte kurz warten." },
-      {
-        status: 429,
-        headers: { "Retry-After": "60" },
-      },
-    );
+  if (opts.mutate) {
+    const mBucket = mutateBucket(request);
+    if (!(await recordMutation(mBucket, now))) {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          { error: "Zu viele Änderungen. Bitte kurz warten." },
+          {
+            status: 429,
+            headers: { "Retry-After": "60" },
+          },
+        ),
+      };
+    }
   }
 
-  return null;
+  return { ok: true, session };
+}
+
+/** Authenticated read (schedule / shopping). */
+export async function requireAccess(
+  request: NextRequest,
+): Promise<AuthOk | AuthFail> {
+  return authenticate(request, {
+    mutate: false,
+    missingCodeError: "Code erforderlich (Header X-Edit-Code).",
+  });
+}
+
+/** Authenticated write (CSRF + mutation throttle). */
+export async function requireMutate(
+  request: NextRequest,
+): Promise<AuthOk | AuthFail> {
+  return authenticate(request, {
+    mutate: true,
+    missingCodeError: "Für Änderungen Code senden (Header X-Edit-Code).",
+  });
+}
+
+/** Admin-only write gate. */
+export async function requireAdmin(
+  request: NextRequest,
+): Promise<AuthOk | AuthFail> {
+  const result = await requireMutate(request);
+  if (!result.ok) return result;
+  if (result.session.role !== "admin") {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Nur Admin darf das ändern." },
+        { status: 403 },
+      ),
+    };
+  }
+  return result;
+}
+
+export function isAdmin(session: AuthSession): boolean {
+  return session.role === "admin";
+}
+
+export function sessionPersonId(session: AuthSession): number | null {
+  return session.role === "staff" ? session.personId : null;
+}
+
+/** Staff may only act on their own person_id; admin on anyone. */
+export function assertPersonScope(
+  session: AuthSession,
+  personId: number,
+): NextResponse | null {
+  if (session.role === "admin") return null;
+  if (session.personId === personId) return null;
+  return NextResponse.json(
+    { error: "Nur eigene Einträge erlaubt." },
+    { status: 403 },
+  );
+}
+
+/** @deprecated Prefer requireAccess — kept for gradual call-site updates. */
+export async function assertCanAccess(
+  request: NextRequest,
+): Promise<NextResponse | null> {
+  const result = await requireAccess(request);
+  return result.ok ? null : result.response;
+}
+
+/** @deprecated Prefer requireMutate. */
+export async function assertCanMutate(
+  request: NextRequest,
+): Promise<NextResponse | null> {
+  const result = await requireMutate(request);
+  return result.ok ? null : result.response;
 }

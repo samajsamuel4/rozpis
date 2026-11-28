@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ACCESS_BUILD, assertCanAccess } from "@/lib/access";
+import { ACCESS_BUILD, requireAccess } from "@/lib/access";
 import { monthBounds } from "@/lib/dates";
 import { isSampleMode, sql } from "@/lib/db";
 import { ensureDefaultShiftsForMonth } from "@/lib/defaultShifts";
@@ -14,12 +14,11 @@ import type {
 export const dynamic = "force-dynamic";
 
 /**
- * Authenticated schedule read only. Anonymous GET must 401 — there is no
- * public/redacted payload path in this route.
+ * Authenticated schedule read. Requires admin EDIT_CODE or a personal login code.
  */
 export async function GET(request: NextRequest) {
-  const denied = await assertCanAccess(request);
-  if (denied) return denied;
+  const auth = await requireAccess(request);
+  if (!auth.ok) return auth.response;
 
   const now = new Date();
   const year = Number(
@@ -31,7 +30,8 @@ export async function GET(request: NextRequest) {
   const { start, end } = monthBounds(year, month);
 
   const people = await sql<Person>(
-    `select id, name, color, work_start, work_end, created_at::text
+    `select id, name, color, work_start, work_end, created_at::text,
+            (login_code_hash is not null) as has_login_code
      from people order by name`,
   );
 
@@ -91,9 +91,19 @@ export async function GET(request: NextRequest) {
     }
   }
 
+  const authPayload =
+    auth.session.role === "admin"
+      ? { role: "admin" as const, personId: null, personName: null }
+      : {
+          role: "staff" as const,
+          personId: auth.session.personId,
+          personName: auth.session.personName,
+        };
+
   return NextResponse.json({
     sampleMode: isSampleMode(),
     build: ACCESS_BUILD,
+    auth: authPayload,
     people,
     shifts,
     leave,

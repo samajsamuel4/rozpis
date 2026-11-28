@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { assertCanMutate } from "@/lib/access";
+import { requireMutate } from "@/lib/access";
 import { sql } from "@/lib/db";
 import type { Reservation } from "@/lib/types";
 
@@ -7,9 +7,10 @@ export const dynamic = "force-dynamic";
 
 const TIME_RE = /^\d{2}:\d{2}$/;
 
+/** Reservations: any authenticated user (ops). */
 export async function POST(request: NextRequest) {
-  const denied = await assertCanMutate(request);
-  if (denied) return denied;
+  const auth = await requireMutate(request);
+  if (!auth.ok) return auth.response;
 
   const body = (await request.json()) as {
     reservation_date?: string;
@@ -51,8 +52,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const denied = await assertCanMutate(request);
-  if (denied) return denied;
+  const auth = await requireMutate(request);
+  if (!auth.ok) return auth.response;
 
   const body = (await request.json()) as {
     id?: number;
@@ -118,8 +119,8 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const denied = await assertCanMutate(request);
-  if (denied) return denied;
+  const auth = await requireMutate(request);
+  if (!auth.ok) return auth.response;
 
   const id = Number(request.nextUrl.searchParams.get("id"));
   if (!id) {

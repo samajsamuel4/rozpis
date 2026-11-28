@@ -12,6 +12,7 @@ import {
 } from "@/lib/dates";
 import type {
   AppState,
+  AuthInfo,
   LeaveRequest,
   LeaveType,
   Person,
@@ -79,10 +80,12 @@ export default function RozpisApp() {
   const [editCode, setEditCode] = useState("");
   const [editDraft, setEditDraft] = useState("");
   const [unlocked, setUnlocked] = useState(false);
+  const [auth, setAuth] = useState<AuthInfo | null>(null);
   const [booting, setBooting] = useState(true);
   const [gateBusy, setGateBusy] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
   const [enterPhase, setEnterPhase] = useState<EnterPhase>("idle");
+  const isAdmin = auth?.role === "admin";
 
   const load = useCallback(async (y: number, m: number, code?: string) => {
     setLoading(true);
@@ -104,6 +107,7 @@ export default function RozpisApp() {
           setUnlocked(false);
           setEditCode("");
           setEditDraft("");
+          setAuth(null);
           setState(null);
         }
         throw new Error(
@@ -111,12 +115,13 @@ export default function RozpisApp() {
             (res.status === 429
               ? "Zu viele falsche Codes. Bitte später erneut versuchen."
               : res.status === 401
-                ? "Team-Code erforderlich"
+                ? "Code erforderlich"
                 : "Dienstplan konnte nicht geladen werden"),
         );
       }
       const data = (await res.json()) as AppState;
       setState(data);
+      if (data.auth) setAuth(data.auth);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ladefehler");
     } finally {
@@ -167,6 +172,27 @@ export default function RozpisApp() {
             fromSession ? "Sitzung abgelaufen — erneut anmelden." : "Code ungültig",
           );
         }
+        const unlock = (await res.json()) as {
+          ok: boolean;
+          role: "admin" | "staff";
+          personId: number | null;
+          personName: string | null;
+        };
+        const nextAuth: AuthInfo =
+          unlock.role === "admin"
+            ? { role: "admin", personId: null, personName: null }
+            : {
+                role: "staff",
+                personId: Number(unlock.personId),
+                personName: unlock.personName ?? "",
+              };
+        setAuth(nextAuth);
+        if (nextAuth.role === "staff") {
+          setWhoId(nextAuth.personId);
+          setFilterPersonId(nextAuth.personId);
+          localStorage.setItem(WHO_KEY, String(nextAuth.personId));
+          localStorage.setItem(FILTER_KEY, String(nextAuth.personId));
+        }
         setEditCode(trimmed);
         setEditDraft(trimmed);
         sessionStorage.setItem(EDIT_KEY, trimmed);
@@ -178,6 +204,7 @@ export default function RozpisApp() {
         if (fromSession) sessionStorage.removeItem(EDIT_KEY);
         setUnlocked(false);
         setEditCode("");
+        setAuth(null);
         setEnterPhase("idle");
         setGateError(e instanceof Error ? e.message : "Code ungültig");
         return false;
@@ -221,11 +248,18 @@ export default function RozpisApp() {
 
   useEffect(() => {
     if (!state?.people.length) return;
+    if (auth?.role === "staff") {
+      if (whoId !== auth.personId) {
+        setWhoId(auth.personId);
+        localStorage.setItem(WHO_KEY, String(auth.personId));
+      }
+      return;
+    }
     if (whoId && state.people.some((p) => p.id === whoId)) return;
     const first = state.people[0]?.id ?? null;
     setWhoId(first);
     if (first != null) localStorage.setItem(WHO_KEY, String(first));
-  }, [state, whoId]);
+  }, [state, whoId, auth]);
 
   useEffect(() => {
     if (!state?.people.length) return;
@@ -258,6 +292,7 @@ export default function RozpisApp() {
     setUnlocked(false);
     setEditCode("");
     setEditDraft("");
+    setAuth(null);
     setState(null);
     sessionStorage.removeItem(EDIT_KEY);
     setGateError(null);
@@ -460,7 +495,12 @@ export default function RozpisApp() {
     }
   }
 
-  async function addPerson(name: string, workStart: string, workEnd: string) {
+  async function addPerson(
+    name: string,
+    workStart: string,
+    workEnd: string,
+    loginCode: string,
+  ) {
     if (!(await requireUnlock())) return;
     setBusy(true);
     try {
@@ -471,6 +511,7 @@ export default function RozpisApp() {
           name,
           work_start: workStart,
           work_end: workEnd,
+          login_code: loginCode.trim() || undefined,
         }),
       });
       if (!res.ok)
@@ -490,19 +531,24 @@ export default function RozpisApp() {
     name: string,
     workStart: string,
     workEnd: string,
+    loginCode: string | undefined,
   ) {
     if (!(await requireUnlock())) return;
     setBusy(true);
     try {
+      const body: Record<string, unknown> = {
+        id,
+        name,
+        work_start: workStart,
+        work_end: workEnd,
+      };
+      if (loginCode !== undefined) {
+        body.login_code = loginCode;
+      }
       const res = await fetch("/api/people", {
         method: "PATCH",
         headers: mutateHeaders(),
-        body: JSON.stringify({
-          id,
-          name,
-          work_start: workStart,
-          work_end: workEnd,
-        }),
+        body: JSON.stringify(body),
       });
       if (!res.ok)
         throw new Error(await readApiError(res, "Konnte nicht geändert werden"));
@@ -611,7 +657,9 @@ export default function RozpisApp() {
           <h1 className="brand-title text-[clamp(3.6rem,17vw,5.8rem)]">
             FitzTeam
           </h1>
-          <p className="gate-prompt mt-4">Passwort eingeben zum Öffnen</p>
+          <p className="gate-prompt mt-4">
+            Persönlichen Code oder Admin-Code eingeben
+          </p>
           <form
             className="mt-7 flex w-full max-w-[20rem] flex-col gap-3"
             onSubmit={(e) => {
@@ -620,7 +668,7 @@ export default function RozpisApp() {
             }}
           >
             <label className="sr-only" htmlFor="team-code">
-              Passwort
+              Login-Code
             </label>
             <input
               id="team-code"
@@ -629,7 +677,7 @@ export default function RozpisApp() {
               inputMode="text"
               autoComplete="current-password"
               autoFocus
-              maxLength={32}
+              maxLength={64}
               placeholder="········"
               value={editDraft}
               onChange={(e) => setEditDraft(e.target.value)}
@@ -709,13 +757,15 @@ export default function RozpisApp() {
         >
           Frei
         </button>
-        <button
-          type="button"
-          className="btn btn-action btn-action-team"
-          onClick={() => setModal({ type: "people" })}
-        >
-          Team
-        </button>
+        {isAdmin ? (
+          <button
+            type="button"
+            className="btn btn-action btn-action-team"
+            onClick={() => setModal({ type: "people" })}
+          >
+            Team
+          </button>
+        ) : null}
       </nav>
 
       {error ? (
@@ -936,15 +986,21 @@ export default function RozpisApp() {
 
       {!loading && (state?.people.length ?? 0) === 0 ? (
         <div className="surface-quiet mt-3 px-4 py-3 text-sm text-[var(--ink-soft)]">
-          Noch keine Kollegen. Tippe auf{" "}
-          <button
-            type="button"
-            className="font-semibold text-[var(--gold)] underline"
-            onClick={() => setModal({ type: "people" })}
-          >
-            Team
-          </button>
-          .
+          {isAdmin ? (
+            <>
+              Noch keine Kollegen. Tippe auf{" "}
+              <button
+                type="button"
+                className="font-semibold text-[var(--gold)] underline"
+                onClick={() => setModal({ type: "people" })}
+              >
+                Team
+              </button>
+              .
+            </>
+          ) : (
+            <>Noch keine Kollegen. Admin muss das Team anlegen.</>
+          )}
         </div>
       ) : null}
 
@@ -994,7 +1050,7 @@ export default function RozpisApp() {
                   </p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  {l.status === "pending" ? (
+                  {l.status === "pending" && isAdmin ? (
                     <button
                       type="button"
                       className="btn btn-primary px-3 py-2 text-sm"
@@ -1004,7 +1060,10 @@ export default function RozpisApp() {
                       Genehmigen
                     </button>
                   ) : null}
-                  {l.status !== "cancelled" ? (
+                  {l.status !== "cancelled" &&
+                  (isAdmin ||
+                    (auth?.role === "staff" &&
+                      auth.personId === l.person_id)) ? (
                     <button
                       type="button"
                       className="btn btn-ghost px-3 py-2 text-sm"
@@ -1030,6 +1089,7 @@ export default function RozpisApp() {
           leave={leaveByDate.get(modal.date) ?? []}
           reservations={(reservationsByDate.get(modal.date) ?? []).slice()}
           who={who}
+          isAdmin={isAdmin}
           busy={busy}
           unlocked={unlocked}
           onClose={() => setModal(null)}
@@ -1046,13 +1106,14 @@ export default function RozpisApp() {
         <LeaveModal
           who={who}
           people={state?.people ?? []}
+          isAdmin={isAdmin}
           busy={busy}
           onClose={() => setModal(null)}
           onSubmit={requestLeave}
         />
       ) : null}
 
-      {modal?.type === "people" ? (
+      {modal?.type === "people" && isAdmin ? (
         <PeopleModal
           people={state?.people ?? []}
           busy={busy}
@@ -1129,6 +1190,7 @@ function DayModal({
   leave,
   reservations,
   who,
+  isAdmin,
   busy,
   unlocked,
   onClose,
@@ -1143,6 +1205,7 @@ function DayModal({
   leave: LeaveRequest[];
   reservations: Reservation[];
   who: Person | null;
+  isAdmin: boolean;
   busy: boolean;
   unlocked: boolean;
   onClose: () => void;
@@ -1159,6 +1222,9 @@ function DayModal({
 }) {
   const mine = shifts.find((s) => s.person_id === who?.id);
   const initialPerson = who ?? people[0] ?? null;
+  const editablePeople = isAdmin
+    ? people
+    : people.filter((p) => p.id === who?.id);
   const hours = openingHoursFor(date);
   const closed = isClosedDay(date);
   const [personId, setPersonId] = useState(initialPerson?.id ?? 0);
@@ -1262,14 +1328,16 @@ function DayModal({
                   {s.start_time}–{s.end_time}
                   {s.note ? ` · ${s.note}` : ""}
                 </span>
-                <button
-                  type="button"
-                  className="text-xs font-semibold text-[var(--leave)] underline"
-                  onClick={() => onDeleteShift(s.id)}
-                  disabled={busy}
-                >
-                  Löschen
-                </button>
+                {isAdmin || s.person_id === who?.id ? (
+                  <button
+                    type="button"
+                    className="text-xs font-semibold text-[var(--leave)] underline"
+                    onClick={() => onDeleteShift(s.id)}
+                    disabled={busy}
+                  >
+                    Löschen
+                  </button>
+                ) : null}
               </div>
             ))}
             {leave.map((l) => {
@@ -1317,8 +1385,9 @@ function DayModal({
               className="field mt-1"
               value={personId}
               onChange={(e) => setPersonId(Number(e.target.value))}
+              disabled={!isAdmin}
             >
-              {people.map((p) => (
+              {(editablePeople.length ? editablePeople : people).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
@@ -1366,12 +1435,14 @@ function DayModal({
 function LeaveModal({
   who,
   people,
+  isAdmin,
   busy,
   onClose,
   onSubmit,
 }: {
   who: Person | null;
   people: Person[];
+  isAdmin: boolean;
   busy: boolean;
   onClose: () => void;
   onSubmit: (input: {
@@ -1383,7 +1454,12 @@ function LeaveModal({
   }) => Promise<void>;
 }) {
   const today = toISODate(new Date());
-  const [personId, setPersonId] = useState(who?.id ?? people[0]?.id ?? 0);
+  const scopedPeople = isAdmin
+    ? people
+    : people.filter((p) => p.id === who?.id);
+  const [personId, setPersonId] = useState(
+    who?.id ?? scopedPeople[0]?.id ?? people[0]?.id ?? 0,
+  );
   const [start, setStart] = useState(today);
   const [end, setEnd] = useState(today);
   const [note, setNote] = useState("");
@@ -1403,7 +1479,7 @@ function LeaveModal({
               Frei
             </h3>
             <p className="text-sm text-[var(--ink-soft)]">
-              Freien Tag eintragen. Status bleibt „Offen“, bis jemand genehmigt.
+              Freien Tag eintragen. Status bleibt „Offen“, bis Admin genehmigt.
             </p>
           </div>
           <button type="button" className="btn btn-ghost px-3" onClick={onClose}>
@@ -1429,8 +1505,9 @@ function LeaveModal({
               className="field mt-1"
               value={personId}
               onChange={(e) => setPersonId(Number(e.target.value))}
+              disabled={!isAdmin}
             >
-              {people.map((p) => (
+              {(scopedPeople.length ? scopedPeople : people).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
                 </option>
@@ -1498,12 +1575,14 @@ function PeopleModal({
     name: string,
     workStart: string,
     workEnd: string,
+    loginCode: string,
   ) => Promise<void>;
   onRename: (
     id: number,
     name: string,
     workStart: string,
     workEnd: string,
+    loginCode: string | undefined,
   ) => Promise<void>;
   onRemove: (id: number) => Promise<void>;
   onLock: () => void;
@@ -1511,10 +1590,13 @@ function PeopleModal({
   const [name, setName] = useState("");
   const [workStart, setWorkStart] = useState("08:00");
   const [workEnd, setWorkEnd] = useState("16:00");
+  const [loginCode, setLoginCode] = useState("");
   const [editing, setEditing] = useState<number | null>(null);
   const [editName, setEditName] = useState("");
   const [editStart, setEditStart] = useState("08:00");
   const [editEnd, setEditEnd] = useState("16:00");
+  const [editLogin, setEditLogin] = useState("");
+  const [clearLogin, setClearLogin] = useState(false);
 
   return (
     <div className="modal-backdrop" onClick={onClose} role="presentation">
@@ -1531,7 +1613,7 @@ function PeopleModal({
               Kollegen
             </h3>
             <p className="text-sm text-[var(--ink-soft)]">
-              Namen und Standard-Arbeitszeit im Dienstplan.
+              Namen, Arbeitszeit und persönlichen Login-Code setzen.
             </p>
           </div>
           <button type="button" className="btn btn-ghost px-3" onClick={onClose}>
@@ -1550,9 +1632,22 @@ function PeopleModal({
                   className="flex w-full flex-col gap-2"
                   onSubmit={(e) => {
                     e.preventDefault();
-                    void onRename(p.id, editName, editStart, editEnd).then(
-                      () => setEditing(null),
-                    );
+                    const nextCode = clearLogin
+                      ? ""
+                      : editLogin.trim()
+                        ? editLogin.trim()
+                        : undefined;
+                    void onRename(
+                      p.id,
+                      editName,
+                      editStart,
+                      editEnd,
+                      nextCode,
+                    ).then(() => {
+                      setEditing(null);
+                      setEditLogin("");
+                      setClearLogin(false);
+                    });
                   }}
                 >
                   <input
@@ -1573,6 +1668,40 @@ function PeopleModal({
                       onChange={setEditEnd}
                     />
                   </div>
+                  <label className="block text-sm font-semibold">
+                    Neuer Login-Code
+                    <input
+                      className="field mt-1"
+                      type="password"
+                      autoComplete="new-password"
+                      minLength={8}
+                      maxLength={64}
+                      placeholder={
+                        p.has_login_code
+                          ? "leer = unverändert"
+                          : "mind. 8 Zeichen"
+                      }
+                      value={editLogin}
+                      onChange={(e) => {
+                        setEditLogin(e.target.value);
+                        if (e.target.value) setClearLogin(false);
+                      }}
+                      disabled={clearLogin}
+                    />
+                  </label>
+                  {p.has_login_code ? (
+                    <label className="flex items-center gap-2 text-sm text-[var(--ink-soft)]">
+                      <input
+                        type="checkbox"
+                        checked={clearLogin}
+                        onChange={(e) => {
+                          setClearLogin(e.target.checked);
+                          if (e.target.checked) setEditLogin("");
+                        }}
+                      />
+                      Login-Code entfernen
+                    </label>
+                  ) : null}
                   <div className="flex gap-2">
                     <button
                       type="submit"
@@ -1584,7 +1713,11 @@ function PeopleModal({
                     <button
                       type="button"
                       className="btn btn-ghost px-3 py-2 text-sm"
-                      onClick={() => setEditing(null)}
+                      onClick={() => {
+                        setEditing(null);
+                        setEditLogin("");
+                        setClearLogin(false);
+                      }}
                     >
                       Zurück
                     </button>
@@ -1602,6 +1735,8 @@ function PeopleModal({
                     </div>
                     <p className="mt-1 text-sm text-[var(--ink-soft)]">
                       Arbeitszeit {p.work_start ?? "08:00"}–{p.work_end ?? "16:00"}
+                      {" · "}
+                      {p.has_login_code ? "Login gesetzt" : "kein Login"}
                     </p>
                   </div>
                   <div className="flex gap-2">
@@ -1613,6 +1748,8 @@ function PeopleModal({
                         setEditName(p.name);
                         setEditStart(p.work_start ?? "08:00");
                         setEditEnd(p.work_end ?? "16:00");
+                        setEditLogin("");
+                        setClearLogin(false);
                       }}
                     >
                       Ändern
@@ -1638,10 +1775,11 @@ function PeopleModal({
             e.preventDefault();
             const n = name.trim();
             if (!n) return;
-            void onAdd(n, workStart, workEnd).then(() => {
+            void onAdd(n, workStart, workEnd, loginCode).then(() => {
               setName("");
               setWorkStart("08:00");
               setWorkEnd("16:00");
+              setLoginCode("");
             });
           }}
         >
@@ -1663,6 +1801,19 @@ function PeopleModal({
               onChange={setWorkEnd}
             />
           </div>
+          <label className="block text-sm font-semibold">
+            Login-Code (optional)
+            <input
+              className="field mt-1"
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              maxLength={64}
+              placeholder="mind. 8 Zeichen"
+              value={loginCode}
+              onChange={(e) => setLoginCode(e.target.value)}
+            />
+          </label>
           <button
             type="submit"
             className="btn btn-primary"

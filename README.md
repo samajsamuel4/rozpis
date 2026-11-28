@@ -4,11 +4,12 @@ Team duty roster for Restaurant Fitz (de-AT UI): shifts, Frei, reservations, sho
 
 ## Access model
 
-Public URL + one shared team secret `EDIT_CODE` (Cursor App Secret).
+Public URL with **personal login codes** per colleague, plus one **admin** secret `EDIT_CODE` (Cursor App Secret).
 
-- Use a **long random code (16+ characters)** — anyone with the code can read and edit all schedule and reservation data.
+- **Staff:** each person gets their own login code (set by admin under Team). They can open the app, edit their own shifts/Frei, and handle reservations/shopping.
+- **Admin:** `EDIT_CODE` unlocks full control (team roster, login codes, approve Frei, edit anyone’s shifts). Treat it as a long random secret (16+ characters) and rotate it if it leaks.
 - Failed unlocks are rate-limited **per client**, not for the whole team.
-- Rotate `EDIT_CODE` in secrets if it leaks.
+- Personal codes are stored hashed; the admin code stays only in app secrets.
 
 ## Local
 
@@ -16,13 +17,15 @@ Public URL + one shared team secret `EDIT_CODE` (Cursor App Secret).
 env -u DATABASE_URL EDIT_CODE=dev-local-demo-code npm run dev
 ```
 
+Sample staff codes (local PGlite only): `samuel-demo1`, `maria-demo1`, `peter-demo1`, `jana-demo1`.
+
 Without `DATABASE_URL` the app uses in-memory PGlite + sample data (banner in UI).
 
 ## Stack
 
 - Next.js App Router
 - Postgres via `cursor-app.json` + `migrations/` (publish-app)
-- Team gate via `X-Edit-Code` (no per-user accounts)
+- Auth via `X-Edit-Code` (admin secret or personal login code)
 
 ## Scripts
 

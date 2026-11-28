@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { assertCanAccess, assertCanMutate } from "@/lib/access";
+import { requireAccess, requireMutate } from "@/lib/access";
 import { sql } from "@/lib/db";
 import {
   isShoppingCategory,
@@ -9,8 +9,8 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
-  const denied = await assertCanAccess(request);
-  if (denied) return denied;
+  const auth = await requireAccess(request);
+  if (!auth.ok) return auth.response;
 
   const items = await sql<ShoppingItem>(
     `select id, category, label, done, sort_order, created_at::text
@@ -21,8 +21,8 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const denied = await assertCanMutate(request);
-  if (denied) return denied;
+  const auth = await requireMutate(request);
+  if (!auth.ok) return auth.response;
 
   const body = (await request.json()) as {
     category?: string;
@@ -54,8 +54,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const denied = await assertCanMutate(request);
-  if (denied) return denied;
+  const auth = await requireMutate(request);
+  if (!auth.ok) return auth.response;
 
   const body = (await request.json()) as {
     id?: number;
@@ -94,8 +94,8 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const denied = await assertCanMutate(request);
-  if (denied) return denied;
+  const auth = await requireMutate(request);
+  if (!auth.ok) return auth.response;
 
   const id = Number(request.nextUrl.searchParams.get("id"));
   if (!id) {

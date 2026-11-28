@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { assertCanMutate } from "@/lib/access";
+import {
+  assertPersonScope,
+  isAdmin,
+  requireMutate,
+} from "@/lib/access";
 import {
   clearShiftsForLeave,
   invalidateDefaultShiftMemo,
@@ -12,8 +16,8 @@ export const dynamic = "force-dynamic";
 const LEAVE_TYPES: LeaveType[] = ["free_day", "vacation"];
 
 export async function POST(request: NextRequest) {
-  const denied = await assertCanMutate(request);
-  if (denied) return denied;
+  const auth = await requireMutate(request);
+  if (!auth.ok) return auth.response;
 
   const body = (await request.json()) as {
     person_id?: number;
@@ -28,6 +32,9 @@ export async function POST(request: NextRequest) {
       { status: 400 },
     );
   }
+  const scope = assertPersonScope(auth.session, body.person_id);
+  if (scope) return scope;
+
   if (body.end_date < body.start_date) {
     return NextResponse.json(
       { error: "Ende muss nach dem Start liegen" },
@@ -61,8 +68,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const denied = await assertCanMutate(request);
-  if (denied) return denied;
+  const auth = await requireMutate(request);
+  if (!auth.ok) return auth.response;
 
   const body = (await request.json()) as {
     id?: number;
@@ -74,6 +81,27 @@ export async function PATCH(request: NextRequest) {
   if (!["pending", "approved", "cancelled"].includes(body.status)) {
     return NextResponse.json({ error: "Ungültiger Status" }, { status: 400 });
   }
+
+  const existing = await sql<{ person_id: number }>(
+    "select person_id from leave_requests where id = $1",
+    [body.id],
+  );
+  if (!existing[0]) {
+    return NextResponse.json({ error: "Nicht gefunden" }, { status: 404 });
+  }
+
+  // Approve / reopen: admin only. Staff may cancel their own request.
+  if (body.status !== "cancelled" && !isAdmin(auth.session)) {
+    return NextResponse.json(
+      { error: "Nur Admin darf genehmigen." },
+      { status: 403 },
+    );
+  }
+  if (body.status === "cancelled") {
+    const scope = assertPersonScope(auth.session, existing[0].person_id);
+    if (scope) return scope;
+  }
+
   const rows = await sql<LeaveRequest>(
     `update leave_requests set status = $2
      where id = $1
