@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ACCESS_BUILD, assertCanAccess } from "@/lib/access";
 import { monthBounds } from "@/lib/dates";
 import { isSampleMode, sql } from "@/lib/db";
+import { ensureDefaultShiftsForMonth } from "@/lib/defaultShifts";
 import type {
   LeaveRequest,
   Person,
@@ -33,6 +34,10 @@ export async function GET(request: NextRequest) {
     `select id, name, color, work_start, work_end, created_at::text
      from people order by name`,
   );
+
+  // Di–So: everyone works by default (Öffnungszeiten); Mo stays closed.
+  // Frei leave skips those days. Existing custom shifts are kept.
+  await ensureDefaultShiftsForMonth(year, month);
 
   const shifts = await sql<Shift>(
     `select s.id, s.person_id, s.work_date::text as work_date,
