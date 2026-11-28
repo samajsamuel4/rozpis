@@ -45,22 +45,22 @@ body {
 body {
   color: var(--ink);
   font-family: var(--font-body);
-  background-color: #0a0807;
+  background-color: #050403;
   background-image:
     radial-gradient(
-      ellipse 120% 70% at 50% -10%,
-      rgba(217, 181, 106, 0.14),
-      transparent 55%
+      ellipse 110% 55% at 50% -8%,
+      rgba(217, 181, 106, 0.1),
+      transparent 58%
     ),
     linear-gradient(
       180deg,
-      rgba(8, 6, 5, 0.12) 0%,
-      rgba(8, 6, 5, 0.34) 42%,
-      rgba(6, 5, 4, 0.78) 100%
+      rgba(4, 3, 2, 0.45) 0%,
+      rgba(4, 3, 2, 0.62) 38%,
+      rgba(3, 2, 2, 0.88) 100%
     ),
     url("/fitz-bg.jpg");
   background-size: cover;
-  background-position: center center;
+  background-position: center 35%;
   background-attachment: scroll;
   background-repeat: no-repeat;
   -webkit-tap-highlight-color: transparent;
@@ -152,7 +152,7 @@ a {
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
+  justify-content: center;
   align-items: stretch;
   padding: 1.5rem 1.2rem calc(2rem + env(safe-area-inset-bottom));
 }
@@ -161,6 +161,159 @@ a {
   width: min(400px, 100%);
   margin-inline: auto;
   animation: rise-in 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.gate-panel-center {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.gate-prompt {
+  margin: 0;
+  max-width: 16rem;
+  font-size: 1rem;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.app-enter-hidden {
+  opacity: 0;
+}
+
+.app-enter {
+  animation: app-reveal 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes app-reveal {
+  from {
+    opacity: 0;
+    transform: scale(1.04);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.login-zoom-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(
+      ellipse 80% 60% at 50% 42%,
+      rgba(20, 14, 10, 0.35),
+      rgba(5, 4, 3, 0.92)
+    );
+  pointer-events: none;
+}
+
+.login-zoom-logo {
+  font-size: clamp(3.2rem, 16vw, 5.4rem);
+  will-change: transform, opacity;
+}
+
+.login-zoom-overlay.is-zoom-in .login-zoom-logo {
+  animation: logo-zoom-in 0.78s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.login-zoom-overlay.is-zoom-out .login-zoom-logo {
+  animation: logo-zoom-out 0.9s cubic-bezier(0.33, 1, 0.32, 1) both;
+}
+
+.login-zoom-overlay.is-zoom-out {
+  animation: overlay-fade 0.9s ease forwards;
+}
+
+@keyframes logo-zoom-in {
+  from {
+    opacity: 0.35;
+    transform: scale(0.55);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.28);
+  }
+}
+
+@keyframes logo-zoom-out {
+  from {
+    opacity: 1;
+    transform: scale(1.28);
+  }
+  to {
+    opacity: 0;
+    transform: scale(0.42) translateY(-34vh);
+  }
+}
+
+@keyframes overlay-fade {
+  0%,
+  55% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.countdown-chip {
+  flex: 0 0 auto;
+  max-width: 9.5rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  padding: 0.55rem 0.7rem;
+  background: rgba(10, 8, 7, 0.55);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  text-align: right;
+  cursor: pointer;
+  color: var(--ink);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+
+.countdown-chip.is-open {
+  border-color: color-mix(in srgb, var(--gold) 42%, transparent);
+  background: color-mix(in srgb, var(--gold) 12%, rgba(10, 8, 7, 0.55));
+}
+
+.countdown-chip.is-work {
+  border-color: color-mix(in srgb, var(--work) 42%, transparent);
+  background: color-mix(in srgb, var(--work) 14%, rgba(10, 8, 7, 0.55));
+}
+
+.countdown-chip-kicker {
+  display: block;
+  font-size: 0.58rem;
+  font-weight: 650;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--ink-muted);
+  line-height: 1.2;
+}
+
+.countdown-chip-value {
+  display: block;
+  margin-top: 0.15rem;
+  font-family: var(--font-display);
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.1;
+  color: var(--ink);
+}
+
+.countdown-chip.is-open .countdown-chip-value {
+  color: var(--gold);
+}
+
+.countdown-chip.is-work .countdown-chip-value {
+  color: #d9ffe8;
 }
 
 .app-shell {

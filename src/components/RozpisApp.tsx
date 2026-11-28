@@ -33,12 +33,13 @@ import {
 import {
   isClosedDay,
   openingHoursFor,
-  OPENING_HOURS_SUMMARY,
 } from "@/lib/hours";
 
 const WHO_KEY = "rozpis-who-am-i";
 const FILTER_KEY = "rozpis-person-filter";
 const EDIT_KEY = "rozpis-edit-code";
+
+type EnterPhase = "idle" | "zoom-in" | "zoom-out" | "done";
 
 type Modal =
   | { type: "day"; date: string }
@@ -78,6 +79,7 @@ export default function RozpisApp() {
   const [booting, setBooting] = useState(true);
   const [gateBusy, setGateBusy] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
+  const [enterPhase, setEnterPhase] = useState<EnterPhase>("idle");
 
   const load = useCallback(async (y: number, m: number, code?: string) => {
     setLoading(true);
@@ -167,11 +169,13 @@ export default function RozpisApp() {
         sessionStorage.setItem(EDIT_KEY, trimmed);
         setUnlocked(true);
         setGateError(null);
+        setEnterPhase(fromSession ? "done" : "zoom-in");
         return true;
       } catch (e) {
         if (fromSession) sessionStorage.removeItem(EDIT_KEY);
         setUnlocked(false);
         setEditCode("");
+        setEnterPhase("idle");
         setGateError(e instanceof Error ? e.message : "Code ungültig");
         return false;
       } finally {
@@ -181,6 +185,18 @@ export default function RozpisApp() {
     },
     [],
   );
+
+  useEffect(() => {
+    if (enterPhase !== "zoom-in") return;
+    const t = window.setTimeout(() => setEnterPhase("zoom-out"), 780);
+    return () => window.clearTimeout(t);
+  }, [enterPhase]);
+
+  useEffect(() => {
+    if (enterPhase !== "zoom-out") return;
+    const t = window.setTimeout(() => setEnterPhase("done"), 900);
+    return () => window.clearTimeout(t);
+  }, [enterPhase]);
 
   useEffect(() => {
     const raw = localStorage.getItem(WHO_KEY);
@@ -242,6 +258,7 @@ export default function RozpisApp() {
     setState(null);
     sessionStorage.removeItem(EDIT_KEY);
     setGateError(null);
+    setEnterPhase("idle");
   }
 
   async function requireUnlock(): Promise<boolean> {
@@ -501,7 +518,7 @@ export default function RozpisApp() {
           await readApiError(res, "Reservierung konnte nicht gespeichert werden"),
         );
       await load(year, month);
-      setModal(null);
+      // Keep Reservierung sheet open (like Einkauf) so the list updates.
     } catch (e) {
       setError(e instanceof Error ? e.message : "Fehler");
     } finally {
@@ -561,12 +578,11 @@ export default function RozpisApp() {
   if (booting) {
     return (
       <div className="gate-shell">
-        <div className="gate-panel">
-          <p className="eyebrow">Dienstplan</p>
-          <h1 className="brand-title mt-3 text-[clamp(3.6rem,17vw,5.8rem)]">
+        <div className="gate-panel gate-panel-center">
+          <h1 className="brand-title text-[clamp(3.6rem,17vw,5.8rem)]">
             FitzTeam
           </h1>
-          <p className="mt-5 text-[var(--ink-soft)]">Laden…</p>
+          <p className="gate-prompt mt-5">Laden…</p>
         </div>
       </div>
     );
@@ -575,23 +591,20 @@ export default function RozpisApp() {
   if (!unlocked) {
     return (
       <div className="gate-shell">
-        <div className="gate-panel">
-          <p className="eyebrow">Dienstplan</p>
-          <h1 className="brand-title mt-3 text-[clamp(3.6rem,17vw,5.8rem)]">
+        <div className="gate-panel gate-panel-center">
+          <h1 className="brand-title text-[clamp(3.6rem,17vw,5.8rem)]">
             FitzTeam
           </h1>
-          <p className="mt-5 max-w-[18rem] text-[0.98rem] leading-relaxed text-[var(--ink-soft)]">
-            Team-Zugang. Code eingeben, um den Plan zu öffnen.
-          </p>
+          <p className="gate-prompt mt-4">Passwort eingeben zum Öffnen</p>
           <form
-            className="mt-8 flex flex-col gap-3"
+            className="mt-7 flex w-full max-w-[20rem] flex-col gap-3"
             onSubmit={(e) => {
               e.preventDefault();
               void enterWithCode(editDraft);
             }}
           >
             <label className="sr-only" htmlFor="team-code">
-              Team-Code
+              Passwort
             </label>
             <input
               id="team-code"
@@ -616,7 +629,7 @@ export default function RozpisApp() {
               className="btn btn-primary min-h-[52px] text-base"
               disabled={gateBusy}
             >
-              {gateBusy ? "Prüfen…" : "Eintreten"}
+              {gateBusy ? "Prüfen…" : "Öffnen"}
             </button>
           </form>
         </div>
@@ -624,8 +637,24 @@ export default function RozpisApp() {
     );
   }
 
+  const showEnterOverlay =
+    enterPhase === "zoom-in" || enterPhase === "zoom-out";
+
   return (
-    <div className="app-shell mx-auto min-h-screen w-full px-3.5 pb-10 pt-5">
+    <div
+      className={`app-shell mx-auto min-h-screen w-full px-3.5 pb-10 pt-5${
+        enterPhase === "zoom-out" || enterPhase === "done" ? " app-enter" : ""
+      }${enterPhase === "zoom-in" ? " app-enter-hidden" : ""}`}
+    >
+      {showEnterOverlay ? (
+        <div
+          className={`login-zoom-overlay is-${enterPhase}`}
+          aria-hidden
+        >
+          <h1 className="brand-title login-zoom-logo">FitzTeam</h1>
+        </div>
+      ) : null}
+
       <header className="anim-rise mb-3">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
@@ -634,20 +663,44 @@ export default function RozpisApp() {
               FitzTeam
             </h1>
           </div>
-          <button
-            type="button"
-            className="btn btn-ghost px-3 text-sm"
-            onClick={lockEditing}
-          >
-            Abmelden
-          </button>
+          <CountdownCorner countdown={countdown} onLock={lockEditing} />
         </div>
         {state?.sampleMode ? (
           <p className="mt-1.5 text-sm text-[var(--gold)]">Beispieldaten (lokal)</p>
         ) : null}
       </header>
 
-      <CountdownBanner countdown={countdown} />
+      <nav className="action-grid anim-rise mb-3" aria-label="Aktionen">
+        <button
+          type="button"
+          className="btn btn-accent"
+          onClick={() => setModal({ type: "shopping" })}
+        >
+          Einkauf
+        </button>
+        <button
+          type="button"
+          className="btn btn-reserve"
+          onClick={() => setModal({ type: "reservation" })}
+        >
+          Reservierung
+        </button>
+        <button
+          type="button"
+          className="btn btn-leave"
+          onClick={() => setModal({ type: "leave" })}
+          disabled={(state?.people.length ?? 0) === 0}
+        >
+          Frei
+        </button>
+        <button
+          type="button"
+          className="btn btn-team"
+          onClick={() => setModal({ type: "people" })}
+        >
+          Team
+        </button>
+      </nav>
 
       {error ? (
         <div
@@ -838,42 +891,34 @@ export default function RozpisApp() {
         {loading ? (
           <p className="mt-3 text-sm text-[var(--ink-muted)]">Lade…</p>
         ) : null}
-        <p className="calendar-footnote">
-          zu = geschlossen · {OPENING_HOURS_SUMMARY}
-        </p>
+        <div className="legend" aria-label="Farblegende">
+          <span className="legend-item">
+            <span className="legend-dot" style={{ background: "var(--work)" }} />
+            Arbeit
+          </span>
+          <span className="legend-item">
+            <span
+              className="legend-dot"
+              style={{ background: "var(--free-day)" }}
+            />
+            Frei
+          </span>
+          <span className="legend-item">
+            <span
+              className="legend-dot"
+              style={{ background: "var(--reserve)" }}
+            />
+            Reservierung
+          </span>
+          <span className="legend-item">
+            <span
+              className="legend-dot"
+              style={{ background: "rgba(243, 235, 224, 0.35)" }}
+            />
+            zu = geschlossen
+          </span>
+        </div>
       </section>
-
-      <nav className="action-row anim-rise mt-3" aria-label="Aktionen">
-        <button
-          type="button"
-          className="action-pill"
-          onClick={() => setModal({ type: "shopping" })}
-        >
-          Einkauf
-        </button>
-        <button
-          type="button"
-          className="action-pill"
-          onClick={() => setModal({ type: "reservation" })}
-        >
-          Reservierung
-        </button>
-        <button
-          type="button"
-          className="action-pill"
-          onClick={() => setModal({ type: "leave" })}
-          disabled={(state?.people.length ?? 0) === 0}
-        >
-          Frei
-        </button>
-        <button
-          type="button"
-          className="action-pill"
-          onClick={() => setModal({ type: "people" })}
-        >
-          Team
-        </button>
-      </nav>
 
       {!loading && (state?.people.length ?? 0) === 0 ? (
         <div className="surface-quiet mt-3 px-4 py-3 text-sm text-[var(--ink-soft)]">
@@ -888,81 +933,6 @@ export default function RozpisApp() {
           .
         </div>
       ) : null}
-
-      <section className="anim-rise mt-5 surface-quiet p-4">
-        <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-          <h3 className="section-title text-lg">Reservierungen</h3>
-          <button
-            type="button"
-            className="btn btn-ghost px-3 py-2 text-sm"
-            disabled={!unlocked}
-            onClick={() => setModal({ type: "reservation" })}
-          >
-            + Neu
-          </button>
-        </div>
-        <ul className="flex flex-col gap-2.5">
-          {(state?.reservations?.length ?? 0) > 0 ? (
-            (state?.reservations ?? []).map((r) => (
-              <li
-                key={r.id}
-                className="list-row"
-                style={{
-                  background: "var(--reserve-soft)",
-                  borderColor:
-                    "color-mix(in srgb, var(--reserve) 32%, transparent)",
-                }}
-              >
-                <div>
-                  <div className="flex flex-wrap items-center gap-2">
-                    <strong>{r.guest_name.trim() || "Reservierung"}</strong>
-                    <span
-                      className="rounded-full px-2 py-0.5 text-xs font-semibold text-[#1a1410]"
-                      style={{ background: "var(--reserve)" }}
-                    >
-                      {r.guest_count} Gäste
-                    </span>
-                  </div>
-                  <p className="mt-1 text-sm text-[var(--ink-muted)]">
-                    {formatDayAt(asDay(r.reservation_date))} ·{" "}
-                    {r.reservation_time}
-                    {r.note ? ` · ${r.note}` : ""}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-ghost px-3 py-2 text-sm text-[var(--leave)]"
-                  disabled={busy || !unlocked}
-                  onClick={() => void deleteReservation(r.id)}
-                >
-                  Löschen
-                </button>
-              </li>
-            ))
-          ) : (state?.reservationTotals ?? []).length > 0 ? (
-            (state?.reservationTotals ?? []).map((t) => (
-              <li
-                key={t.date}
-                className="list-row text-sm"
-                style={{
-                  background: "var(--reserve-soft)",
-                  borderColor:
-                    "color-mix(in srgb, var(--reserve) 32%, transparent)",
-                }}
-              >
-                <strong>{formatDayAt(asDay(t.date))}</strong>
-                <span className="text-[var(--ink-muted)]">
-                  {t.count} Res. · {t.guests} Gäste
-                </span>
-              </li>
-            ))
-          ) : (
-            <li className="text-sm text-[var(--ink-muted)]">
-              Noch keine Reservierungen in diesem Monat.
-            </li>
-          )}
-        </ul>
-      </section>
 
       <section className="anim-rise mt-4 surface-quiet p-4">
         <h3 className="section-title mb-3 text-lg">Abwesenheiten</h3>
@@ -1076,15 +1046,19 @@ export default function RozpisApp() {
           onAdd={addPerson}
           onRename={renamePerson}
           onRemove={removePerson}
+          onLock={lockEditing}
         />
       ) : null}
 
       {modal?.type === "reservation" ? (
-        <ReservationModal
+        <ReservationSheet
           initialDate={modal.date ?? todayIso}
           busy={busy}
+          unlocked={unlocked}
+          reservations={state?.reservations ?? []}
           onClose={() => setModal(null)}
           onSubmit={saveReservation}
+          onDelete={(id) => void deleteReservation(id)}
         />
       ) : null}
 
@@ -1098,39 +1072,39 @@ export default function RozpisApp() {
   );
 }
 
-function CountdownBanner({ countdown }: { countdown: OpenCountdown }) {
+function CountdownCorner({
+  countdown,
+  onLock,
+}: {
+  countdown: OpenCountdown;
+  onLock: () => void;
+}) {
+  let kicker = "Geschlossen";
+  let value = countdown.kind === "closed" ? (countdown.nextLabel ?? "—") : "";
+  let tone = "is-closed";
   if (countdown.kind === "until_open") {
-    const when =
-      countdown.dayLabel === "heute"
-        ? `Öffnung ${countdown.opensAt}`
-        : countdown.dayLabel === "morgen"
-          ? `Öffnung morgen ${countdown.opensAt}`
-          : `Öffnung ${countdown.dayLabel} ${countdown.opensAt}`;
-    return (
-      <section className="status-banner status-open anim-rise mb-3" aria-live="polite">
-        <p className="status-kicker">Bis zur Arbeit</p>
-        <p className="status-value">{formatDurationAt(countdown.ms)}</p>
-        <p className="status-hint">{when}</p>
-      </section>
-    );
+    kicker = "Bis zur Arbeit";
+    value = formatDurationAt(countdown.ms);
+    tone = "is-open";
+  } else if (countdown.kind === "until_close") {
+    kicker = "Noch offen";
+    value = formatDurationAt(countdown.ms);
+    tone = "is-work";
   }
-  if (countdown.kind === "until_close") {
-    return (
-      <section className="status-banner status-work anim-rise mb-3" aria-live="polite">
-        <p className="status-kicker">Noch geöffnet</p>
-        <p className="status-value">{formatDurationAt(countdown.ms)}</p>
-        <p className="status-hint">Schluss {countdown.closesAt}</p>
-      </section>
-    );
-  }
+
   return (
-    <section className="status-banner status-closed anim-rise mb-3" aria-live="polite">
-      <p className="status-kicker">Geschlossen</p>
-      <p className="status-value">
-        {countdown.nextLabel ? `öffnet ${countdown.nextLabel}` : "—"}
-      </p>
-      <p className="status-hint">Restaurant Fitz</p>
-    </section>
+    <button
+      type="button"
+      className={`countdown-chip ${tone}`}
+      aria-live="polite"
+      title="Tippen zum Abmelden"
+      onClick={() => {
+        if (confirm("Wirklich abmelden?")) onLock();
+      }}
+    >
+      <span className="countdown-chip-kicker">{kicker}</span>
+      <span className="countdown-chip-value">{value}</span>
+    </button>
   );
 }
 
@@ -1501,6 +1475,7 @@ function PeopleModal({
   onAdd,
   onRename,
   onRemove,
+  onLock,
 }: {
   people: Person[];
   busy: boolean;
@@ -1517,6 +1492,7 @@ function PeopleModal({
     workEnd: string,
   ) => Promise<void>;
   onRemove: (id: number) => Promise<void>;
+  onLock: () => void;
 }) {
   const [name, setName] = useState("");
   const [workStart, setWorkStart] = useState("08:00");
@@ -1681,19 +1657,34 @@ function PeopleModal({
             Hinzufügen
           </button>
         </form>
+        <button
+          type="button"
+          className="btn btn-ghost mt-4 w-full"
+          onClick={() => {
+            onClose();
+            onLock();
+          }}
+        >
+          Abmelden
+        </button>
       </div>
     </div>
   );
 }
 
-function ReservationModal({
+function ReservationSheet({
   initialDate,
   busy,
+  unlocked,
+  reservations,
   onClose,
   onSubmit,
+  onDelete,
 }: {
   initialDate: string;
   busy: boolean;
+  unlocked: boolean;
+  reservations: Reservation[];
   onClose: () => void;
   onSubmit: (input: {
     reservation_date: string;
@@ -1702,6 +1693,7 @@ function ReservationModal({
     guest_name: string;
     note: string;
   }) => Promise<void>;
+  onDelete: (id: number) => void;
 }) {
   const [date, setDate] = useState(initialDate);
   const [time, setTime] = useState("19:00");
@@ -1710,30 +1702,79 @@ function ReservationModal({
   const [note, setNote] = useState("");
 
   return (
-    <div className="modal-backdrop" onClick={onClose} role="presentation">
+    <div
+      className="modal-backdrop shopping-sheet-backdrop"
+      onClick={onClose}
+      role="presentation"
+    >
       <div
-        className="modal-sheet"
+        className="modal-sheet shopping-sheet"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
         aria-labelledby="res-title"
       >
-        <div className="mb-4 flex items-start justify-between gap-3">
+        <div className="mb-3 flex items-start justify-between gap-3">
           <div>
             <h3 id="res-title" className="section-title text-2xl">
               Reservierung
             </h3>
             <p className="text-sm text-[var(--ink-soft)]">
-              Datum, Uhrzeit, Gästezahl und Name — damit klar ist, wann wie
-              viel los ist.
+              Liste und neue Buchung — wie beim Einkauf.
             </p>
           </div>
           <button type="button" className="btn btn-ghost px-3" onClick={onClose}>
             ✕
           </button>
         </div>
+
+        <ul className="mb-4 max-h-[32vh] space-y-2 overflow-auto pr-0.5">
+          {reservations.length === 0 ? (
+            <li className="text-sm text-[var(--ink-muted)]">
+              Noch keine Reservierungen in diesem Monat.
+            </li>
+          ) : (
+            reservations.map((r) => (
+              <li
+                key={r.id}
+                className="list-row"
+                style={{
+                  background: "var(--reserve-soft)",
+                  borderColor:
+                    "color-mix(in srgb, var(--reserve) 32%, transparent)",
+                }}
+              >
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <strong>{r.guest_name.trim() || "Reservierung"}</strong>
+                    <span
+                      className="rounded-full px-2 py-0.5 text-xs font-semibold text-[#1a1410]"
+                      style={{ background: "var(--reserve)" }}
+                    >
+                      {r.guest_count} Gäste
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm text-[var(--ink-muted)]">
+                    {formatDayAt(asDay(r.reservation_date))} ·{" "}
+                    {r.reservation_time}
+                    {r.note ? ` · ${r.note}` : ""}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost px-3 py-2 text-sm text-[var(--leave)]"
+                  disabled={busy || !unlocked}
+                  onClick={() => onDelete(r.id)}
+                >
+                  Löschen
+                </button>
+              </li>
+            ))
+          )}
+        </ul>
+
         <form
-          className="space-y-3"
+          className="mt-auto space-y-3 border-t border-[var(--line)] pt-3"
           onSubmit={(e) => {
             e.preventDefault();
             void onSubmit({
@@ -1742,9 +1783,16 @@ function ReservationModal({
               guest_count: guests,
               guest_name: name.trim(),
               note: note.trim(),
+            }).then(() => {
+              setName("");
+              setNote("");
+              setGuests(2);
             });
           }}
         >
+          <p className="text-xs font-semibold uppercase tracking-wide text-[var(--ink-muted)]">
+            Neu
+          </p>
           <label className="block text-sm font-semibold">
             Datum
             <input
@@ -1784,21 +1832,16 @@ function ReservationModal({
               className="field mt-1"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="z. B. Fenster, Geburtstag, Business"
+              placeholder="z. B. Fenster, Geburtstag"
             />
           </label>
-          <div className="flex flex-wrap gap-2 pt-1">
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={busy || !name.trim()}
-            >
-              Speichern
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={onClose}>
-              Schließen
-            </button>
-          </div>
+          <button
+            type="submit"
+            className="btn btn-primary w-full"
+            disabled={busy || !name.trim() || !unlocked}
+          >
+            Speichern
+          </button>
         </form>
       </div>
     </div>
