@@ -26,6 +26,10 @@ import {
 import ShoppingList from "@/components/ShoppingList";
 import TimeWheelPicker from "@/components/TimeWheelPicker";
 import {
+  formatHoursAt,
+  sumShiftHours,
+} from "@/lib/attendance";
+import {
   formatDurationAt,
   openCountdownAt,
   type OpenCountdown,
@@ -340,6 +344,19 @@ export default function RozpisApp() {
     localStorage.setItem(FILTER_KEY, id == null ? "all" : String(id));
     if (id != null) pickWho(id);
   }
+
+  /** Month hours per person from shift rows in the loaded month. */
+  const hoursByPerson = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const s of state?.shifts ?? []) {
+      map.set(
+        s.person_id,
+        (map.get(s.person_id) ?? 0) +
+          sumShiftHours([{ start_time: s.start_time, end_time: s.end_time }]),
+      );
+    }
+    return map;
+  }, [state]);
 
   function shiftMonth(delta: number) {
     const d = new Date(year, month + delta, 1);
@@ -742,7 +759,11 @@ export default function RozpisApp() {
         </div>
 
         {(state?.people.length ?? 0) > 0 ? (
-          <div className="person-filter" role="tablist" aria-label="Kollege filtern">
+          <div
+            className="person-filter"
+            role="tablist"
+            aria-label="Stunden im Monat"
+          >
             <button
               type="button"
               role="tab"
@@ -750,20 +771,25 @@ export default function RozpisApp() {
               className={`person-chip${filterPersonId == null ? " is-active" : ""}`}
               onClick={() => pickFilter(null)}
             >
-              Alle
+              <span className="person-chip-name">Alle</span>
             </button>
-            {(state?.people ?? []).map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                role="tab"
-                aria-selected={filterPersonId === p.id}
-                className={`person-chip${filterPersonId === p.id ? " is-active" : ""}`}
-                onClick={() => pickFilter(p.id)}
-              >
-                {p.name.split(" ")[0]}
-              </button>
-            ))}
+            {(state?.people ?? []).map((p) => {
+              const hrs = hoursByPerson.get(p.id) ?? 0;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={filterPersonId === p.id}
+                  className={`person-chip${filterPersonId === p.id ? " is-active" : ""}`}
+                  onClick={() => pickFilter(p.id)}
+                  title={`${p.name}: ${formatHoursAt(hrs)} in ${monthTitle(year, month)}`}
+                >
+                  <span className="person-chip-name">{p.name.split(" ")[0]}</span>
+                  <span className="person-chip-hours">{formatHoursAt(hrs)}</span>
+                </button>
+              );
+            })}
           </div>
         ) : null}
 
