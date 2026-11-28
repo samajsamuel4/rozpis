@@ -5,7 +5,7 @@ import { sql } from "@/lib/db";
 /** Min length for admin EDIT_CODE and personal login codes. Prefer 16+ for admin. */
 export const MIN_CODE_LENGTH = 8;
 /** Non-secret build stamp for deploy freshness. */
-export const ACCESS_BUILD = "2026-11-29-r11-personal-login";
+export const ACCESS_BUILD = "2026-11-29-r12-gate-login";
 
 const FAIL_WINDOW_MS = 15 * 60 * 1000;
 const FAIL_MAX = 5;
@@ -172,7 +172,7 @@ export function hashLoginCode(code: string): string {
 
 function requestHosts(request: NextRequest): Set<string> {
   const hosts = new Set<string>();
-  const add = (raw: string | null) => {
+  const add = (raw: string | null | undefined) => {
     if (!raw) return;
     for (const part of raw.split(",")) {
       const h = part.trim().toLowerCase();
@@ -183,7 +183,24 @@ function requestHosts(request: NextRequest): Set<string> {
   };
   add(request.headers.get("x-forwarded-host"));
   add(request.headers.get("host"));
+  // Published apps often rewrite Host to an internal name; Next's
+  // resolved URL still carries the public hostname the browser used.
+  try {
+    add(request.nextUrl.host);
+    add(request.nextUrl.hostname);
+  } catch {
+    /* ignore */
+  }
   return hosts;
+}
+
+function originHost(originOrUrl: string | null): string | null {
+  if (!originOrUrl) return null;
+  try {
+    return new URL(originOrUrl).host.toLowerCase();
+  } catch {
+    return null;
+  }
 }
 
 function lockedResponse(lockedUntil: number, now: number): NextResponse {
@@ -201,19 +218,14 @@ function lockedResponse(lockedUntil: number, now: number): NextResponse {
 
 /**
  * CSRF / cross-origin defense.
- * Rejects when both Sec-Fetch-Site and Origin are absent.
- * Rejects when Host headers are missing (no open Origin allow).
+ * Allows same-origin / same-site. For missing or "none" Sec-Fetch-Site
+ * (common on some mobile browsers), require Origin/Referer to match the
+ * public host Next resolved — not only the possibly-rewritten Host header.
  */
 export function assertSameOrigin(request: NextRequest): NextResponse | null {
   const site = request.headers.get("sec-fetch-site");
   const origin = request.headers.get("origin");
-
-  if (!site && !origin) {
-    return NextResponse.json(
-      { error: "Anfrage-Ursprung fehlt" },
-      { status: 403 },
-    );
-  }
+  const referer = request.headers.get("referer");
 
   if (site === "cross-site") {
     return NextResponse.json(
@@ -225,30 +237,23 @@ export function assertSameOrigin(request: NextRequest): NextResponse | null {
     return null;
   }
 
-  if (!origin) {
+  const fromOrigin = originHost(origin) ?? originHost(referer);
+  if (!fromOrigin) {
+    return NextResponse.json(
+      { error: "Anfrage-Ursprung fehlt" },
+      { status: 403 },
+    );
+  }
+
+  const allowed = requestHosts(request);
+  if (allowed.size === 0) {
     return NextResponse.json(
       { error: "Anfrage-Ursprung verboten" },
       { status: 403 },
     );
   }
-
-  try {
-    const originHost = new URL(origin).host.toLowerCase();
-    const allowed = requestHosts(request);
-    if (allowed.size === 0) {
-      return NextResponse.json(
-        { error: "Anfrage-Ursprung verboten" },
-        { status: 403 },
-      );
-    }
-    if (allowed.has(originHost) || allowed.has(originHost.split(":")[0]!)) {
-      return null;
-    }
-  } catch {
-    return NextResponse.json(
-      { error: "Anfrage-Ursprung verboten" },
-      { status: 403 },
-    );
+  if (allowed.has(fromOrigin) || allowed.has(fromOrigin.split(":")[0]!)) {
+    return null;
   }
 
   return NextResponse.json(
@@ -399,6 +404,19 @@ export async function requireAccess(
   return authenticate(request, {
     mutate: false,
     missingCodeError: "Code erforderlich (Header X-Edit-Code).",
+  });
+}
+
+/**
+ * Login gate check — same auth as reads, no mutation throttle
+ * (so retries don't burn the write budget).
+ */
+export async function requireUnlock(
+  request: NextRequest,
+): Promise<AuthOk | AuthFail> {
+  return authenticate(request, {
+    mutate: false,
+    missingCodeError: "Code ungültig.",
   });
 }
 

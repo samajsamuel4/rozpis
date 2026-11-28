@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   asDay,
   calendarCells,
@@ -42,8 +42,19 @@ import {
 const WHO_KEY = "rozpis-who-am-i";
 const FILTER_KEY = "rozpis-person-filter";
 const EDIT_KEY = "rozpis-edit-code";
+const GATE_KEY = "rozpis-gate-choice";
 
 type EnterPhase = "idle" | "zoom-in" | "zoom-out" | "done";
+
+type GatePerson = {
+  id: number;
+  name: string;
+  has_login_code: boolean;
+};
+
+type GateChoice =
+  | { kind: "admin" }
+  | { kind: "person"; personId: number };
 
 type Modal =
   | { type: "day"; date: string }
@@ -84,6 +95,8 @@ export default function RozpisApp() {
   const [booting, setBooting] = useState(true);
   const [gateBusy, setGateBusy] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
+  const [gatePeople, setGatePeople] = useState<GatePerson[]>([]);
+  const [gateChoice, setGateChoice] = useState<GateChoice>({ kind: "admin" });
   const [enterPhase, setEnterPhase] = useState<EnterPhase>("idle");
   const isAdmin = auth?.role === "admin";
 
@@ -135,7 +148,11 @@ export default function RozpisApp() {
   }, [year, month, load, unlocked]);
 
   const enterWithCode = useCallback(
-    async (code: string, fromSession = false) => {
+    async (
+      code: string,
+      choice: GateChoice,
+      fromSession = false,
+    ) => {
       const trimmed = code.trim();
       if (!trimmed) {
         setGateError("Bitte Code eingeben");
@@ -150,18 +167,26 @@ export default function RozpisApp() {
       setGateBusy(true);
       setGateError(null);
       try {
+        const body =
+          choice.kind === "admin"
+            ? { asAdmin: true }
+            : { personId: choice.personId };
         const res = await fetch("/api/unlock", {
           method: "POST",
           headers: {
             "content-type": "application/json",
             "x-edit-code": trimmed,
           },
-          body: "{}",
+          body: JSON.stringify(body),
         });
+        const j = (await res.json().catch(() => null)) as {
+          error?: string;
+          ok?: boolean;
+          role?: "admin" | "staff";
+          personId?: number | null;
+          personName?: string | null;
+        } | null;
         if (!res.ok) {
-          const j = (await res.json().catch(() => null)) as {
-            error?: string;
-          } | null;
           if (res.status === 429) {
             throw new Error(
               j?.error ||
@@ -169,24 +194,22 @@ export default function RozpisApp() {
             );
           }
           throw new Error(
-            fromSession ? "Sitzung abgelaufen — erneut anmelden." : "Code ungültig",
+            j?.error ||
+              (fromSession
+                ? "Sitzung abgelaufen — erneut anmelden."
+                : "Code ungültig"),
           );
         }
-        const unlock = (await res.json()) as {
-          ok: boolean;
-          role: "admin" | "staff";
-          personId: number | null;
-          personName: string | null;
-        };
         const nextAuth: AuthInfo =
-          unlock.role === "admin"
+          j?.role === "admin"
             ? { role: "admin", personId: null, personName: null }
             : {
                 role: "staff",
-                personId: Number(unlock.personId),
-                personName: unlock.personName ?? "",
+                personId: Number(j?.personId),
+                personName: j?.personName ?? "",
               };
         setAuth(nextAuth);
+        setGateChoice(choice);
         if (nextAuth.role === "staff") {
           setWhoId(nextAuth.personId);
           setFilterPersonId(nextAuth.personId);
@@ -196,12 +219,18 @@ export default function RozpisApp() {
         setEditCode(trimmed);
         setEditDraft(trimmed);
         sessionStorage.setItem(EDIT_KEY, trimmed);
+        sessionStorage.setItem(GATE_KEY, JSON.stringify(choice));
         setUnlocked(true);
         setGateError(null);
         setEnterPhase(fromSession ? "done" : "zoom-in");
+        // Pass code explicitly so the first load never races an empty header.
+        void load(year, month, trimmed);
         return true;
       } catch (e) {
-        if (fromSession) sessionStorage.removeItem(EDIT_KEY);
+        if (fromSession) {
+          sessionStorage.removeItem(EDIT_KEY);
+          sessionStorage.removeItem(GATE_KEY);
+        }
         setUnlocked(false);
         setEditCode("");
         setAuth(null);
@@ -213,7 +242,7 @@ export default function RozpisApp() {
         setBooting(false);
       }
     },
-    [],
+    [load, year, month],
   );
 
   useEffect(() => {
@@ -228,6 +257,9 @@ export default function RozpisApp() {
     return () => window.clearTimeout(t);
   }, [enterPhase]);
 
+  const enterWithCodeRef = useRef(enterWithCode);
+  enterWithCodeRef.current = enterWithCode;
+
   useEffect(() => {
     const raw = localStorage.getItem(WHO_KEY);
     if (raw) setWhoId(Number(raw));
@@ -238,13 +270,45 @@ export default function RozpisApp() {
       const n = Number(filterRaw);
       if (!Number.isNaN(n)) setFilterPersonId(n);
     }
-    const saved = sessionStorage.getItem(EDIT_KEY) ?? "";
-    if (saved) {
-      void enterWithCode(saved, true);
-    } else {
-      setBooting(false);
-    }
-  }, [enterWithCode]);
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch("/api/gate", { cache: "no-store" });
+        if (res.ok) {
+          const data = (await res.json()) as { people?: GatePerson[] };
+          if (!cancelled) setGatePeople(data.people ?? []);
+        }
+      } catch {
+        /* gate list is optional for admin-only first login */
+      }
+
+      if (cancelled) return;
+      const savedChoiceRaw = sessionStorage.getItem(GATE_KEY) ?? "";
+      let choice: GateChoice = { kind: "admin" };
+      if (savedChoiceRaw) {
+        try {
+          const parsed = JSON.parse(savedChoiceRaw) as GateChoice;
+          if (parsed?.kind === "admin" || parsed?.kind === "person") {
+            choice = parsed;
+            setGateChoice(parsed);
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+      const saved = sessionStorage.getItem(EDIT_KEY) ?? "";
+      if (saved) {
+        void enterWithCodeRef.current(saved, choice, true);
+      } else {
+        setBooting(false);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   useEffect(() => {
     if (!state?.people.length) return;
@@ -295,6 +359,7 @@ export default function RozpisApp() {
     setAuth(null);
     setState(null);
     sessionStorage.removeItem(EDIT_KEY);
+    sessionStorage.removeItem(GATE_KEY);
     setGateError(null);
     setEnterPhase("idle");
   }
@@ -651,6 +716,16 @@ export default function RozpisApp() {
   }
 
   if (!unlocked) {
+    const selectedPerson =
+      gateChoice.kind === "person"
+        ? gatePeople.find((p) => p.id === gateChoice.personId)
+        : null;
+    const codeLabel =
+      gateChoice.kind === "admin"
+        ? "Admin-Code"
+        : selectedPerson
+          ? `Code für ${selectedPerson.name}`
+          : "Mein Code";
     return (
       <div className="gate-shell">
         <div className="gate-panel gate-panel-center">
@@ -658,18 +733,58 @@ export default function RozpisApp() {
             FitzTeam
           </h1>
           <p className="gate-prompt mt-4">
-            Persönlichen Code oder Admin-Code eingeben
+            Wer bist du? Dann deinen eigenen Code eingeben.
           </p>
+          <div className="gate-who-grid mt-5" role="group" aria-label="Anmelden als">
+            <button
+              type="button"
+              className={`gate-who-chip${gateChoice.kind === "admin" ? " is-active" : ""}`}
+              onClick={() => setGateChoice({ kind: "admin" })}
+              disabled={gateBusy}
+            >
+              Admin
+            </button>
+            {gatePeople.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`gate-who-chip${
+                  gateChoice.kind === "person" && gateChoice.personId === p.id
+                    ? " is-active"
+                    : ""
+                }`}
+                disabled={gateBusy || !p.has_login_code}
+                title={
+                  p.has_login_code
+                    ? p.name
+                    : "Noch kein Login — Admin setzt den Code unter Team"
+                }
+                onClick={() =>
+                  setGateChoice({ kind: "person", personId: p.id })
+                }
+              >
+                {p.name.split(" ")[0]}
+              </button>
+            ))}
+          </div>
+          {gatePeople.some((p) => !p.has_login_code) ? (
+            <p className="mt-3 max-w-[18rem] text-xs text-[var(--ink-muted)]">
+              Graue Namen: Admin muss zuerst unter Team einen Login-Code setzen.
+            </p>
+          ) : null}
           <form
-            className="mt-7 flex w-full max-w-[20rem] flex-col gap-3"
+            className="mt-6 flex w-full max-w-[20rem] flex-col gap-3"
             onSubmit={(e) => {
               e.preventDefault();
-              void enterWithCode(editDraft);
+              void enterWithCode(editDraft, gateChoice);
             }}
           >
             <label className="sr-only" htmlFor="team-code">
-              Login-Code
+              {codeLabel}
             </label>
+            <p className="text-sm font-semibold text-[var(--ink-soft)]">
+              {codeLabel}
+            </p>
             <input
               id="team-code"
               className="field gate-field min-h-[56px] px-4 text-center text-2xl tracking-[0.35em]"
@@ -691,7 +806,10 @@ export default function RozpisApp() {
             <button
               type="submit"
               className="btn btn-primary min-h-[52px] text-base"
-              disabled={gateBusy}
+              disabled={
+                gateBusy ||
+                (gateChoice.kind === "person" && !selectedPerson?.has_login_code)
+              }
             >
               {gateBusy ? "Prüfen…" : "Öffnen"}
             </button>
@@ -922,7 +1040,7 @@ export default function RozpisApp() {
                     : null}
                   {filterPersonId == null ? (
                     <div className="day-name-list">
-                      {dayShifts.slice(0, 3).map((s) => (
+                      {dayShifts.slice(0, 6).map((s) => (
                         <span
                           key={s.id}
                           className="day-name"
@@ -931,7 +1049,7 @@ export default function RozpisApp() {
                           {(s.person_name ?? "?").split(" ")[0]}
                         </span>
                       ))}
-                      {dayLeave.slice(0, 2).map((l) => (
+                      {dayLeave.slice(0, 4).map((l) => (
                         <span
                           key={`l-${l.id}`}
                           className="day-name day-name-frei"
@@ -940,9 +1058,9 @@ export default function RozpisApp() {
                           {(l.person_name ?? "?").split(" ")[0]} frei
                         </span>
                       ))}
-                      {dayShifts.length > 3 ? (
+                      {dayShifts.length > 6 ? (
                         <span className="day-name day-name-more">
-                          +{dayShifts.length - 3}
+                          +{dayShifts.length - 6}
                         </span>
                       ) : null}
                     </div>
