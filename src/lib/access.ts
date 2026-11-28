@@ -1,20 +1,17 @@
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 
-/** Shared team EDIT_CODE minimum length. */
+/** Shared team EDIT_CODE minimum length (prefer 16+ random chars in secrets). */
 export const MIN_CODE_LENGTH = 8;
-/** Bumped so security review re-scans a fresh tree. */
-export const ACCESS_BUILD = "2026-11-28-r9-db-rate";
+/** Non-secret build stamp for deploy freshness. */
+export const ACCESS_BUILD = "2026-11-28-r10-per-client-rate";
 
 const FAIL_WINDOW_MS = 15 * 60 * 1000;
 const FAIL_MAX = 5;
 const LOCK_MS = 15 * 60 * 1000;
 const MUTATE_WINDOW_MS = 60 * 1000;
 const MUTATE_MAX = 40;
-
-const AUTH_BUCKET = "team-auth";
-const MUTATE_BUCKET = "team-mutate";
 
 type RateRow = {
   bucket: string;
@@ -32,10 +29,26 @@ function num(value: number | string | undefined): number {
 }
 
 /**
- * Rate limits live in Postgres (not spoofable client IPs).
- * Buckets are shared across instances; they are process-global only when
- * DATABASE_URL is unset (local PGlite), which is sample/dev mode.
+ * Stable-ish client key for rate buckets (hash of forwarded IP + UA).
+ * Lockouts are per-client so one attacker cannot lock the whole team.
  */
+function clientKey(request: NextRequest): string {
+  const fwd =
+    request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "";
+  const realIp = request.headers.get("x-real-ip")?.trim() ?? "";
+  const ua = request.headers.get("user-agent")?.slice(0, 96) ?? "";
+  const raw = `${fwd || realIp || "unknown"}|${ua}`;
+  return createHash("sha256").update(raw).digest("hex").slice(0, 24);
+}
+
+function authBucket(request: NextRequest): string {
+  return `auth:${clientKey(request)}`;
+}
+
+function mutateBucket(request: NextRequest): string {
+  return `mutate:${clientKey(request)}`;
+}
+
 async function ensureBucket(bucket: string): Promise<void> {
   await sql(
     `insert into rate_limits (bucket) values ($1)
@@ -55,15 +68,21 @@ async function loadBucket(bucket: string): Promise<RateRow> {
   return rows[0]!;
 }
 
-async function lockedUntilMs(bucket: string, now: number): Promise<number | null> {
+async function lockedUntilMs(
+  bucket: string,
+  now: number,
+): Promise<number | null> {
   const row = await loadBucket(bucket);
   const until = num(row.locked_until_ms);
   return until > now ? until : null;
 }
 
-async function recordAuthFailure(now: number): Promise<number | null> {
-  await ensureBucket(AUTH_BUCKET);
-  const row = await loadBucket(AUTH_BUCKET);
+async function recordAuthFailure(
+  bucket: string,
+  now: number,
+): Promise<number | null> {
+  await ensureBucket(bucket);
+  const row = await loadBucket(bucket);
   let failCount = num(row.fail_count);
   let windowStart = num(row.window_start_ms);
   let lockedUntil = num(row.locked_until_ms);
@@ -88,12 +107,12 @@ async function recordAuthFailure(now: number): Promise<number | null> {
          locked_until_ms = $4,
          updated_at = now()
      where bucket = $1`,
-    [AUTH_BUCKET, failCount, windowStart, lockedUntil],
+    [bucket, failCount, windowStart, lockedUntil],
   );
   return lockedUntil > now ? lockedUntil : null;
 }
 
-async function clearAuthFailures(): Promise<void> {
+async function clearAuthFailures(bucket: string): Promise<void> {
   await sql(
     `update rate_limits
      set fail_count = 0,
@@ -101,13 +120,13 @@ async function clearAuthFailures(): Promise<void> {
          locked_until_ms = 0,
          updated_at = now()
      where bucket = $1`,
-    [AUTH_BUCKET],
+    [bucket],
   );
 }
 
-async function recordMutation(now: number): Promise<boolean> {
-  await ensureBucket(MUTATE_BUCKET);
-  const row = await loadBucket(MUTATE_BUCKET);
+async function recordMutation(bucket: string, now: number): Promise<boolean> {
+  await ensureBucket(bucket);
+  const row = await loadBucket(bucket);
   let mutateCount = num(row.mutate_count);
   let mutateWindow = num(row.mutate_window_start_ms);
 
@@ -125,7 +144,7 @@ async function recordMutation(now: number): Promise<boolean> {
          mutate_window_start_ms = $3,
          updated_at = now()
      where bucket = $1`,
-    [MUTATE_BUCKET, mutateCount, mutateWindow],
+    [bucket, mutateCount, mutateWindow],
   );
   return true;
 }
@@ -172,9 +191,9 @@ function lockedResponse(lockedUntil: number, now: number): NextResponse {
 }
 
 /**
- * CSRF defense for mutations.
+ * CSRF / cross-origin defense.
  * Rejects when both Sec-Fetch-Site and Origin are absent.
- * Writes also require custom X-Edit-Code (not sent by plain HTML forms).
+ * Rejects when Host headers are missing (no open Origin allow).
  */
 export function assertSameOrigin(request: NextRequest): NextResponse | null {
   const site = request.headers.get("sec-fetch-site");
@@ -207,11 +226,13 @@ export function assertSameOrigin(request: NextRequest): NextResponse | null {
   try {
     const originHost = new URL(origin).host.toLowerCase();
     const allowed = requestHosts(request);
-    if (
-      allowed.size === 0 ||
-      allowed.has(originHost) ||
-      allowed.has(originHost.split(":")[0]!)
-    ) {
+    if (allowed.size === 0) {
+      return NextResponse.json(
+        { error: "Anfrage-Ursprung verboten" },
+        { status: 403 },
+      );
+    }
+    if (allowed.has(originHost) || allowed.has(originHost.split(":")[0]!)) {
       return null;
     }
   } catch {
@@ -228,15 +249,19 @@ export function assertSameOrigin(request: NextRequest): NextResponse | null {
 }
 
 /**
- * Require valid EDIT_CODE for schedule reads.
- * Failed guesses use a Postgres-backed shared bucket (not client IP).
+ * Require valid EDIT_CODE for schedule reads (same-origin + per-client lockout).
+ * Shared team code is intentional; use a long random secret in production.
  */
 export async function assertCanAccess(
   request: NextRequest,
 ): Promise<NextResponse | null> {
-  const now = Date.now();
+  const originBlock = assertSameOrigin(request);
+  if (originBlock) return originBlock;
 
-  const lockedUntil = await lockedUntilMs(AUTH_BUCKET, now);
+  const now = Date.now();
+  const bucket = authBucket(request);
+
+  const lockedUntil = await lockedUntilMs(bucket, now);
   if (lockedUntil) return lockedResponse(lockedUntil, now);
 
   const expected = configuredEditCode();
@@ -261,7 +286,7 @@ export async function assertCanAccess(
   const provided = request.headers.get("x-edit-code")?.trim() ?? "";
   if (!provided || !codesMatch(provided, expected)) {
     if (provided) {
-      const until = await recordAuthFailure(now);
+      const until = await recordAuthFailure(bucket, now);
       if (until) return lockedResponse(until, now);
     }
     return NextResponse.json(
@@ -272,13 +297,13 @@ export async function assertCanAccess(
     );
   }
 
-  await clearAuthFailures();
+  await clearAuthFailures(bucket);
   return null;
 }
 
 /**
- * Require host-provided EDIT_CODE on write routes.
- * CSRF + Postgres-backed mutation throttle (shared across instances).
+ * Require EDIT_CODE on write routes.
+ * CSRF + per-client mutation throttle.
  */
 export async function assertCanMutate(
   request: NextRequest,
@@ -287,8 +312,10 @@ export async function assertCanMutate(
   if (originBlock) return originBlock;
 
   const now = Date.now();
+  const aBucket = authBucket(request);
+  const mBucket = mutateBucket(request);
 
-  const lockedUntil = await lockedUntilMs(AUTH_BUCKET, now);
+  const lockedUntil = await lockedUntilMs(aBucket, now);
   if (lockedUntil) return lockedResponse(lockedUntil, now);
 
   const expected = configuredEditCode();
@@ -313,7 +340,7 @@ export async function assertCanMutate(
   const provided = request.headers.get("x-edit-code")?.trim() ?? "";
 
   if (!provided || !codesMatch(provided, expected)) {
-    const until = await recordAuthFailure(now);
+    const until = await recordAuthFailure(aBucket, now);
     if (until) return lockedResponse(until, now);
     return NextResponse.json(
       {
@@ -323,9 +350,9 @@ export async function assertCanMutate(
     );
   }
 
-  await clearAuthFailures();
+  await clearAuthFailures(aBucket);
 
-  if (!(await recordMutation(now))) {
+  if (!(await recordMutation(mBucket, now))) {
     return NextResponse.json(
       { error: "Zu viele Änderungen. Bitte kurz warten." },
       {

@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertCanMutate } from "@/lib/access";
-import { clearShiftsForLeave } from "@/lib/defaultShifts";
+import {
+  clearShiftsForLeave,
+  invalidateDefaultShiftMemo,
+} from "@/lib/defaultShifts";
 import { sql } from "@/lib/db";
 import type { LeaveRequest, LeaveType } from "@/lib/types";
 
@@ -89,7 +92,9 @@ export async function PATCH(request: NextRequest) {
       rows[0].start_date,
       rows[0].end_date,
     );
+  } else if (body.status === "cancelled") {
+    // Allow default Arbeit refill on next calendar load.
+    invalidateDefaultShiftMemo();
   }
-  // cancelled → default Arbeit returns on next /api/state ensure
   return NextResponse.json(rows[0]);
 }

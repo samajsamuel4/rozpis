@@ -8,6 +8,10 @@ type LeaveSpan = {
   end_date: string;
 };
 
+type GlobalEnsure = typeof globalThis & {
+  __rozpisEnsuredMonths?: Map<string, number>;
+};
+
 function dayInLeave(iso: string, leave: LeaveSpan): boolean {
   const d = asDay(iso);
   return d >= asDay(leave.start_date) && d <= asDay(leave.end_date);
@@ -26,15 +30,27 @@ function eachDay(startIso: string, endIso: string): string[] {
 /**
  * Ensure every colleague has a work shift on each open day (not Monday)
  * in the month, unless they already have Frei for that day.
- * Existing shift rows are left untouched (ON CONFLICT DO NOTHING).
+ *
+ * Reads existing rows first and only inserts missing pairs (no per-cell
+ * INSERT storm on every calendar load). Short process memo avoids repeat
+ * work within a few minutes for the same month.
  */
 export async function ensureDefaultShiftsForMonth(
   year: number,
   month: number,
 ): Promise<void> {
+  const key = `${year}-${month}`;
+  const g = globalThis as GlobalEnsure;
+  g.__rozpisEnsuredMonths ??= new Map();
+  const last = g.__rozpisEnsuredMonths.get(key) ?? 0;
+  if (Date.now() - last < 3 * 60_000) return;
+
   const { start, end } = monthBounds(year, month);
   const people = await sql<{ id: number }>("select id from people order by id");
-  if (people.length === 0) return;
+  if (people.length === 0) {
+    g.__rozpisEnsuredMonths.set(key, Date.now());
+    return;
+  }
 
   const leave = await sql<LeaveSpan>(
     `select person_id, start_date::text as start_date, end_date::text as end_date
@@ -44,6 +60,23 @@ export async function ensureDefaultShiftsForMonth(
        and end_date >= $1::date`,
     [start, end],
   );
+
+  const existing = await sql<{ person_id: number; work_date: string }>(
+    `select person_id, work_date::text as work_date
+     from shifts
+     where work_date >= $1::date and work_date <= $2::date`,
+    [start, end],
+  );
+  const have = new Set(
+    existing.map((r) => `${r.person_id}|${asDay(r.work_date)}`),
+  );
+
+  const missing: Array<{
+    personId: number;
+    day: string;
+    start: string;
+    end: string;
+  }> = [];
 
   for (const iso of eachDay(start, end)) {
     if (isClosedDay(iso)) continue;
@@ -55,15 +88,37 @@ export async function ensureDefaultShiftsForMonth(
         (l) => l.person_id === person.id && dayInLeave(iso, l),
       );
       if (onLeave) continue;
-
-      await sql(
-        `insert into shifts (person_id, work_date, start_time, end_time, note)
-         values ($1, $2::date, $3, $4, '')
-         on conflict (person_id, work_date) do nothing`,
-        [person.id, iso, hours.start, hours.end],
-      );
+      const slot = `${person.id}|${iso}`;
+      if (have.has(slot)) continue;
+      missing.push({
+        personId: person.id,
+        day: iso,
+        start: hours.start,
+        end: hours.end,
+      });
     }
   }
+
+  // Cap writes per request so authenticated reads cannot amplify endlessly.
+  const batch = missing.slice(0, 80);
+  for (const row of batch) {
+    await sql(
+      `insert into shifts (person_id, work_date, start_time, end_time, note)
+       values ($1, $2::date, $3, $4, '')
+       on conflict (person_id, work_date) do nothing`,
+      [row.personId, row.day, row.start, row.end],
+    );
+  }
+
+  if (missing.length <= 80) {
+    g.__rozpisEnsuredMonths.set(key, Date.now());
+  }
+}
+
+/** Drop memo so Frei cancel / roster changes refill promptly. */
+export function invalidateDefaultShiftMemo(): void {
+  const g = globalThis as GlobalEnsure;
+  g.__rozpisEnsuredMonths?.clear();
 }
 
 /** Remove work shifts while Frei covers those days. */
@@ -79,4 +134,5 @@ export async function clearShiftsForLeave(
        and work_date <= $3::date`,
     [personId, startDate, endDate],
   );
+  invalidateDefaultShiftMemo();
 }
