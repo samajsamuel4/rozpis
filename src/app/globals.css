@@ -1293,3 +1293,131 @@ a {
   font-size: 0.58rem;
   border-radius: 8px;
 }
+
+.brand-secret {
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+  cursor: default;
+}
+
+.snake-backdrop {
+  z-index: 80;
+}
+
+.snake-sheet {
+  max-width: 26rem;
+  max-height: min(92dvh, 760px);
+  overflow: auto;
+}
+
+.snake-scorebar {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.65rem;
+  font-size: 0.85rem;
+  font-weight: 650;
+  color: var(--ink-soft);
+}
+
+.snake-dir-hint {
+  color: var(--gold);
+  min-width: 1.2rem;
+  text-align: right;
+}
+
+.snake-board {
+  position: relative;
+  display: grid;
+  width: 100%;
+  aspect-ratio: 12 / 16;
+  max-height: min(52dvh, 420px);
+  margin-inline: auto;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background:
+    linear-gradient(180deg, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.55)),
+    color-mix(in srgb, var(--emerald) 12%, transparent);
+  overflow: hidden;
+  touch-action: none;
+}
+
+.snake-cell {
+  border: 1px solid rgba(243, 235, 224, 0.03);
+}
+
+.snake-cell.is-body {
+  background: color-mix(in srgb, var(--work) 72%, #0a1a12);
+  border-radius: 3px;
+}
+
+.snake-cell.is-head {
+  background: var(--work);
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--gold) 35%, transparent);
+}
+
+.snake-cell.is-food {
+  background: var(--gold);
+  border-radius: 999px;
+  transform: scale(0.72);
+}
+
+.snake-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  background: rgba(8, 6, 5, 0.72);
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.snake-pad {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin-top: 0.85rem;
+  max-width: 14rem;
+  margin-inline: auto;
+}
+
+.snake-pad-btn {
+  min-height: 48px;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--ink);
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+
+.snake-pad-btn:active {
+  background: color-mix(in srgb, var(--gold) 22%, transparent);
+}
+
+.snake-pad-up {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.snake-pad-left {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.snake-pad-down {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.snake-pad-right {
+  grid-column: 3;
+  grid-row: 2;
+}

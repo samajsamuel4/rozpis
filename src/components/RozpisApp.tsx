@@ -24,6 +24,7 @@ import {
   LEAVE_TYPE_COLORS,
 } from "@/lib/types";
 import ShoppingList from "@/components/ShoppingList";
+import SecretSnake from "@/components/SecretSnake";
 import TimeWheelPicker from "@/components/TimeWheelPicker";
 import {
   formatHoursAt,
@@ -98,7 +99,24 @@ export default function RozpisApp() {
   const [gatePeople, setGatePeople] = useState<GatePerson[]>([]);
   const [gateChoice, setGateChoice] = useState<GateChoice>({ kind: "admin" });
   const [enterPhase, setEnterPhase] = useState<EnterPhase>("idle");
+  const [snakeOpen, setSnakeOpen] = useState(false);
+  const logoPressRef = useRef<number | null>(null);
   const isAdmin = auth?.role === "admin";
+
+  function clearLogoPress() {
+    if (logoPressRef.current != null) {
+      window.clearTimeout(logoPressRef.current);
+      logoPressRef.current = null;
+    }
+  }
+
+  function startLogoPress() {
+    clearLogoPress();
+    logoPressRef.current = window.setTimeout(() => {
+      logoPressRef.current = null;
+      setSnakeOpen(true);
+    }, 650);
+  }
 
   const load = useCallback(async (y: number, m: number, code?: string) => {
     setLoading(true);
@@ -840,7 +858,15 @@ export default function RozpisApp() {
       <header className="app-header anim-rise mb-3">
         <div className="app-header-brand">
           <p className="eyebrow mb-1">Restaurant Fitz</p>
-          <h1 className="brand-title text-[clamp(2.35rem,11vw,3rem)]">
+          <h1
+            className="brand-title brand-secret text-[clamp(2.35rem,11vw,3rem)]"
+            title="FitzTeam"
+            onPointerDown={startLogoPress}
+            onPointerUp={clearLogoPress}
+            onPointerLeave={clearLogoPress}
+            onPointerCancel={clearLogoPress}
+            onContextMenu={(e) => e.preventDefault()}
+          >
             FitzTeam
           </h1>
           {state?.sampleMode ? (
@@ -1261,6 +1287,8 @@ export default function RozpisApp() {
         onClose={() => setModal(null)}
         onError={setError}
       />
+
+      <SecretSnake open={snakeOpen} onClose={() => setSnakeOpen(false)} />
     </div>
   );
 }
