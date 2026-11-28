@@ -872,20 +872,11 @@ a {
   color: #fff8ec;
 }
 
-.btn-action-einkauf {
-  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--work) 75%, transparent);
-}
-
-.btn-action-reserve {
-  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--reserve) 80%, transparent);
-}
-
-.btn-action-frei {
-  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--free-day) 75%, transparent);
-}
-
+.btn-action-einkauf,
+.btn-action-reserve,
+.btn-action-frei,
 .btn-action-team {
-  box-shadow: inset 3px 0 0 color-mix(in srgb, var(--gold) 70%, transparent);
+  box-shadow: none;
 }
 
 .action-grid {
@@ -1207,17 +1198,49 @@ a {
   padding: 0 0.12rem 0.2rem;
 }
 
-.day-dot-row {
+.day-name-list {
   display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.18rem;
-  margin-top: 0.1rem;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.1rem;
+  width: 100%;
+  min-width: 0;
 }
 
-.day-dot {
-  width: 0.38rem;
-  height: 0.38rem;
-  border-radius: 999px;
-  flex-shrink: 0;
+.day-name {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.52rem;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  color: var(--ink-soft);
+  text-align: center;
+}
+
+.day-name-frei {
+  color: color-mix(in srgb, var(--free-day) 85%, white);
+}
+
+.day-name-more {
+  color: var(--ink-muted);
+  font-size: 0.48rem;
+}
+
+.chip-work-time {
+  background: color-mix(in srgb, var(--gold) 16%, transparent);
+  color: #f6e7b8;
+  border: 1px solid color-mix(in srgb, var(--gold) 32%, transparent);
+}
+
+.chip-leave-name {
+  background: color-mix(in srgb, var(--free-day) 14%, transparent);
+  color: #f6d4d4;
+  border: 1px solid color-mix(in srgb, var(--free-day) 32%, transparent);
+  white-space: nowrap;
+  font-size: 0.58rem;
+  border-radius: 8px;
 }

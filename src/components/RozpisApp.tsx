@@ -21,7 +21,6 @@ import type {
 import {
   LEAVE_TYPE_AT,
   LEAVE_TYPE_COLORS,
-  WORK_CHIP_BG,
 } from "@/lib/types";
 import ShoppingList from "@/components/ShoppingList";
 import TimeWheelPicker from "@/components/TimeWheelPicker";
@@ -853,12 +852,7 @@ export default function RozpisApp() {
                     ? dayShifts.slice(0, 1).map((s) => (
                         <span
                           key={s.id}
-                          className="chip text-white"
-                          style={{
-                            background: WORK_CHIP_BG,
-                            border:
-                              "1px solid color-mix(in srgb, var(--work-deep) 35%, transparent)",
-                          }}
+                          className="chip chip-work-time"
                           title={`${s.start_time}–${s.end_time}`}
                         >
                           {s.start_time}
@@ -866,47 +860,41 @@ export default function RozpisApp() {
                       ))
                     : null}
                   {filterPersonId != null
-                    ? dayLeave.slice(0, 1).map((l) => {
-                        const kind = l.leave_type ?? "free_day";
-                        const colors = LEAVE_TYPE_COLORS[kind];
-                        return (
-                          <span
-                            key={`l-${l.id}`}
-                            className="chip chip-leave"
-                            style={{
-                              background: colors.bg,
-                              color: colors.fg,
-                              border: `1px solid ${colors.border}`,
-                            }}
-                            title={`Frei (${STATUS_AT[l.status]})`}
-                          >
-                            frei
-                          </span>
-                        );
-                      })
+                    ? dayLeave.slice(0, 1).map((l) => (
+                        <span
+                          key={`l-${l.id}`}
+                          className="chip chip-leave-name"
+                          title={`Frei (${STATUS_AT[l.status]})`}
+                        >
+                          frei
+                        </span>
+                      ))
                     : null}
                   {filterPersonId == null ? (
-                    <div className="day-dot-row">
+                    <div className="day-name-list">
                       {dayShifts.slice(0, 3).map((s) => (
                         <span
                           key={s.id}
-                          className="day-dot"
-                          style={{ background: s.person_color || WORK_CHIP_BG }}
+                          className="day-name"
                           title={`${s.person_name} ${s.start_time}–${s.end_time}`}
-                        />
+                        >
+                          {(s.person_name ?? "?").split(" ")[0]}
+                        </span>
                       ))}
-                      {dayLeave.slice(0, 2).map((l) => {
-                        const kind = l.leave_type ?? "free_day";
-                        const colors = LEAVE_TYPE_COLORS[kind];
-                        return (
-                          <span
-                            key={`l-${l.id}`}
-                            className="day-dot"
-                            style={{ background: colors.fg }}
-                            title={`${l.person_name}: Frei`}
-                          />
-                        );
-                      })}
+                      {dayLeave.slice(0, 2).map((l) => (
+                        <span
+                          key={`l-${l.id}`}
+                          className="day-name day-name-frei"
+                          title={`${l.person_name}: Frei`}
+                        >
+                          {(l.person_name ?? "?").split(" ")[0]} frei
+                        </span>
+                      ))}
+                      {dayShifts.length > 3 ? (
+                        <span className="day-name day-name-more">
+                          +{dayShifts.length - 3}
+                        </span>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
