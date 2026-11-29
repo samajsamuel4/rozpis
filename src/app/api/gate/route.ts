@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { assertSameOrigin } from "@/lib/access";
+import { assertGateRateLimit, assertSameOrigin } from "@/lib/access";
 import { sql } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -7,20 +7,22 @@ export const dynamic = "force-dynamic";
 export type GatePerson = {
   id: number;
   name: string;
-  has_login_code: boolean;
 };
 
 /**
- * Public-ish roster for the login gate: names only + whether a personal
- * code is set. No schedule/reservation data. Same-origin required.
+ * Public-ish roster for the login gate: names + ids only.
+ * Does not reveal whether a personal login code is set (no has_login_code).
+ * Same-origin + per-client rate limit.
  */
 export async function GET(request: NextRequest) {
   const originBlock = assertSameOrigin(request);
   if (originBlock) return originBlock;
 
+  const rateBlock = await assertGateRateLimit(request);
+  if (rateBlock) return rateBlock;
+
   const people = await sql<GatePerson>(
-    `select id, name,
-            (login_code_hash is not null) as has_login_code
+    `select id, name
      from people
      order by name`,
   );
