@@ -50,7 +50,6 @@ type EnterPhase = "idle" | "zoom-in" | "zoom-out" | "done";
 type GatePerson = {
   id: number;
   name: string;
-  has_login_code: boolean;
 };
 
 type GateChoice = { personId: number } | null;
@@ -859,11 +858,6 @@ export default function RozpisApp() {
                         }}
                       >
                         <span>{p.name}</span>
-                        {!p.has_login_code ? (
-                          <span className="text-xs text-[var(--ink-muted)]">
-                            kein Login-Code
-                          </span>
-                        ) : null}
                       </button>
                     </li>
                   ))
@@ -911,6 +905,11 @@ export default function RozpisApp() {
           {state?.sampleMode ? (
             <p className="mt-1.5 text-sm text-[var(--gold)]">
               Beispieldaten (lokal)
+            </p>
+          ) : null}
+          {isAdmin && state?.adminCodeWeak ? (
+            <p className="mt-1.5 text-sm text-[var(--gold)]">
+              Admin-Code besser auf 16+ Zeichen verlängern (App-Secret).
             </p>
           ) : null}
         </div>
@@ -1859,12 +1858,12 @@ function PeopleModal({
                       className="field mt-1"
                       type="password"
                       autoComplete="new-password"
-                      minLength={8}
+                      minLength={12}
                       maxLength={64}
                       placeholder={
                         p.has_login_code
                           ? "leer = unverändert"
-                          : "mind. 8 Zeichen"
+                          : "mind. 12 Zeichen"
                       }
                       value={editLogin}
                       onChange={(e) => {
@@ -1987,14 +1986,14 @@ function PeopleModal({
             />
           </div>
           <label className="block text-sm font-semibold">
-            Login-Code (optional)
+            Login-Code (optional, mind. 12 Zeichen)
             <input
               className="field mt-1"
               type="password"
               autoComplete="new-password"
-              minLength={8}
+              minLength={12}
               maxLength={64}
-              placeholder="mind. 8 Zeichen"
+              placeholder="mind. 12 Zeichen"
               value={loginCode}
               onChange={(e) => setLoginCode(e.target.value)}
             />

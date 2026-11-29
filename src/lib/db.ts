@@ -3,6 +3,10 @@ import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
 
 const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
+const allowSample =
+  process.env.ALLOW_SAMPLE_MODE === "1" ||
+  process.env.NODE_ENV !== "production";
+
 let pool: pg.Pool | undefined;
 
 type GlobalDb = typeof globalThis & {
@@ -13,6 +17,15 @@ export function isSampleMode(): boolean {
   return databaseUrl === "";
 }
 
+function assertSampleAllowed(): void {
+  if (databaseUrl !== "") return;
+  if (allowSample) return;
+  throw new Error(
+    "Production requires DATABASE_URL. Sample/PGlite mode is disabled " +
+      "(set ALLOW_SAMPLE_MODE=1 only for intentional local demos).",
+  );
+}
+
 export async function sql<T = Record<string, unknown>>(
   text: string,
   params: unknown[] = [],
@@ -21,6 +34,7 @@ export async function sql<T = Record<string, unknown>>(
     pool ??= new pg.Pool({ connectionString: databaseUrl, max: 5 });
     return (await pool.query(text, params)).rows as T[];
   }
+  assertSampleAllowed();
   const g = globalThis as GlobalDb;
   g.__rozpisPglite ??= startLocal().catch((error: unknown) => {
     g.__rozpisPglite = undefined;
@@ -47,13 +61,14 @@ async function seedSample(db: PGlite): Promise<void> {
   );
   if ((existing.rows[0]?.c ?? 0) > 0) return;
 
-  // Sample personal login hashes for samuel-demo1 / maria-demo1 / peter-demo1 / jana-demo1
+  // No personal login hashes — local unlock uses EDIT_CODE only.
+  // Do not ship usable demo passwords in seed data.
   await db.exec(`
-    insert into people (name, color, login_code_hash) values
-      ('Samuel', '#2f6f5e', '5065fa1a29d1f02724332a63341fa51aca0ca1364b9f7997b055f3bf614ca5b4'),
-      ('Mária', '#3d5a80', 'abb9060d0fcdf79927fd4fc2f48544c5f192a3b528d7c8578aed0dd94059d884'),
-      ('Peter', '#8b5e3c', '64c4b4e48b35c82a23b025e76d5d3bc73a77b270eaa26ff9456d202089e89abd'),
-      ('Jana', '#5c4d7a', 'dfc32ed3594f792342e262e274e883e9ed82c4b617d33266c407d34ec13c44ac');
+    insert into people (name, color) values
+      ('Samuel', '#2f6f5e'),
+      ('Mária', '#3d5a80'),
+      ('Peter', '#8b5e3c'),
+      ('Jana', '#5c4d7a');
   `);
 
   const people = await db.query<{ id: number; name: string }>(

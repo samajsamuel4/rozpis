@@ -62,6 +62,8 @@ export type AppState = {
   build?: string;
   /** Who unlocked: admin EDIT_CODE or personal staff code. */
   auth?: AuthInfo;
+  /** Admin-only: EDIT_CODE is shorter than the recommended 16 chars. */
+  adminCodeWeak?: boolean;
   people: Person[];
   shifts: Shift[];
   /** Leave notes omitted on public reads (no note key). */

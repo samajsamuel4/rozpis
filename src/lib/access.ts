@@ -1,17 +1,37 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import {
+  createHash,
+  randomBytes,
+  scryptSync,
+  timingSafeEqual,
+} from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 
-/** Min length for admin EDIT_CODE and personal login codes. Prefer 16+ for admin. */
-export const MIN_CODE_LENGTH = 8;
+/**
+ * Min length for admin EDIT_CODE (existing deploys may use 8+).
+ * Prefer 16+ — UI warns when shorter.
+ */
+export const MIN_ADMIN_CODE_LENGTH = 8;
+/** Min length for new personal staff login codes. */
+export const MIN_STAFF_CODE_LENGTH = 12;
+/** @deprecated Use MIN_ADMIN_CODE_LENGTH / MIN_STAFF_CODE_LENGTH. */
+export const MIN_CODE_LENGTH = MIN_ADMIN_CODE_LENGTH;
 /** Non-secret build stamp for deploy freshness. */
-export const ACCESS_BUILD = "2026-11-29-r12-gate-login";
+export const ACCESS_BUILD = "2026-11-29-r13-security-harden";
 
 const FAIL_WINDOW_MS = 15 * 60 * 1000;
 const FAIL_MAX = 5;
 const LOCK_MS = 15 * 60 * 1000;
 const MUTATE_WINDOW_MS = 60 * 1000;
 const MUTATE_MAX = 40;
+const GATE_WINDOW_MS = 60 * 1000;
+const GATE_MAX = 30;
+
+const SCRYPT_N = 16384;
+const SCRYPT_R = 8;
+const SCRYPT_P = 1;
+const SCRYPT_KEYLEN = 32;
+const SCRYPT_PREFIX = "scrypt$";
 
 export type AuthSession =
   | { role: "admin" }
@@ -51,6 +71,10 @@ function authBucket(request: NextRequest): string {
 
 function mutateBucket(request: NextRequest): string {
   return `mutate:${clientKey(request)}`;
+}
+
+function gateBucket(request: NextRequest): string {
+  return `gate:${clientKey(request)}`;
 }
 
 async function ensureBucket(bucket: string): Promise<void> {
@@ -153,6 +177,45 @@ async function recordMutation(bucket: string, now: number): Promise<boolean> {
   return true;
 }
 
+/**
+ * Soft rate limit for the public gate roster (names only).
+ * Reuses mutate_count on a dedicated bucket.
+ */
+export async function assertGateRateLimit(
+  request: NextRequest,
+): Promise<NextResponse | null> {
+  const now = Date.now();
+  const bucket = gateBucket(request);
+  await ensureBucket(bucket);
+  const row = await loadBucket(bucket);
+  let count = num(row.mutate_count);
+  let windowStart = num(row.mutate_window_start_ms);
+
+  if (windowStart === 0 || now - windowStart > GATE_WINDOW_MS) {
+    count = 0;
+    windowStart = now;
+  }
+  if (count >= GATE_MAX) {
+    return NextResponse.json(
+      { error: "Zu viele Anfragen. Bitte kurz warten." },
+      {
+        status: 429,
+        headers: { "Retry-After": "60" },
+      },
+    );
+  }
+  count += 1;
+  await sql(
+    `update rate_limits
+     set mutate_count = $2,
+         mutate_window_start_ms = $3,
+         updated_at = now()
+     where bucket = $1`,
+    [bucket, count, windowStart],
+  );
+  return null;
+}
+
 function configuredEditCode(): string | null {
   const fromEnv = process.env.EDIT_CODE?.trim() ?? "";
   return fromEnv !== "" ? fromEnv : null;
@@ -165,9 +228,73 @@ function codesMatch(provided: string, expected: string): boolean {
   return timingSafeEqual(a, b);
 }
 
-/** SHA-256 hex digest for storing / comparing personal login codes. */
+function isLegacySha256Hash(stored: string): boolean {
+  return /^[0-9a-f]{64}$/i.test(stored);
+}
+
+function isScryptHash(stored: string): boolean {
+  return stored.startsWith(SCRYPT_PREFIX);
+}
+
+/** Salted scrypt digest for storing personal login codes. */
 export function hashLoginCode(code: string): string {
-  return createHash("sha256").update(code, "utf8").digest("hex");
+  const salt = randomBytes(16);
+  const hash = scryptSync(code, salt, SCRYPT_KEYLEN, {
+    N: SCRYPT_N,
+    r: SCRYPT_R,
+    p: SCRYPT_P,
+  });
+  return [
+    "scrypt",
+    String(SCRYPT_N),
+    String(SCRYPT_R),
+    String(SCRYPT_P),
+    salt.toString("hex"),
+    hash.toString("hex"),
+  ].join("$");
+}
+
+/** Verify a personal login code against a stored hash (scrypt or legacy SHA-256). */
+export function verifyLoginCode(code: string, stored: string): boolean {
+  if (!stored) return false;
+
+  if (isScryptHash(stored)) {
+    const parts = stored.split("$");
+    // scrypt$N$r$p$saltHex$hashHex
+    if (parts.length !== 6) return false;
+    const n = Number(parts[1]);
+    const r = Number(parts[2]);
+    const p = Number(parts[3]);
+    const saltHex = parts[4]!;
+    const hashHex = parts[5]!;
+    if (!Number.isFinite(n) || !Number.isFinite(r) || !Number.isFinite(p)) {
+      return false;
+    }
+    try {
+      const expected = Buffer.from(hashHex, "hex");
+      const actual = scryptSync(code, Buffer.from(saltHex, "hex"), expected.length, {
+        N: n,
+        r,
+        p,
+      });
+      if (actual.length !== expected.length) return false;
+      return timingSafeEqual(actual, expected);
+    } catch {
+      return false;
+    }
+  }
+
+  if (isLegacySha256Hash(stored)) {
+    const legacy = createHash("sha256").update(code, "utf8").digest("hex");
+    return codesMatch(legacy.toLowerCase(), stored.toLowerCase());
+  }
+
+  return false;
+}
+
+/** True when stored hash is unsalted legacy SHA-256 and should be upgraded. */
+export function needsLoginHashUpgrade(stored: string): boolean {
+  return isLegacySha256Hash(stored);
 }
 
 function requestHosts(request: NextRequest): Set<string> {
@@ -265,6 +392,22 @@ export function assertSameOrigin(request: NextRequest): NextResponse | null {
 type AuthOk = { ok: true; session: AuthSession };
 type AuthFail = { ok: false; response: NextResponse };
 
+async function upgradeLoginHashIfNeeded(
+  personId: number,
+  code: string,
+  stored: string,
+): Promise<void> {
+  if (!needsLoginHashUpgrade(stored)) return;
+  try {
+    await sql(
+      `update people set login_code_hash = $2 where id = $1`,
+      [personId, hashLoginCode(code)],
+    );
+  } catch {
+    /* best-effort upgrade */
+  }
+}
+
 /**
  * Resolve X-Edit-Code as either admin EDIT_CODE or a personal staff login code.
  */
@@ -272,13 +415,12 @@ async function resolveCode(
   provided: string,
 ): Promise<AuthSession | null> {
   const expected = configuredEditCode();
-  if (expected && expected.length >= MIN_CODE_LENGTH) {
+  if (expected && expected.length >= MIN_ADMIN_CODE_LENGTH) {
     if (codesMatch(provided, expected)) {
       return { role: "admin" };
     }
   }
 
-  const providedHash = hashLoginCode(provided);
   const rows = await sql<{
     id: number;
     name: string;
@@ -288,13 +430,14 @@ async function resolveCode(
      where login_code_hash is not null`,
   );
 
-  let matched: { id: number; name: string } | null = null;
+  let matched: { id: number; name: string; stored: string } | null = null;
   for (const row of rows) {
-    if (codesMatch(providedHash, row.login_code_hash)) {
-      matched = { id: row.id, name: row.name };
+    if (verifyLoginCode(provided, row.login_code_hash)) {
+      matched = { id: row.id, name: row.name, stored: row.login_code_hash };
     }
   }
   if (matched) {
+    await upgradeLoginHashIfNeeded(matched.id, provided, matched.stored);
     return {
       role: "staff",
       personId: matched.id,
@@ -302,6 +445,30 @@ async function resolveCode(
     };
   }
   return null;
+}
+
+/**
+ * Whether the plaintext code is already used by another person
+ * (scrypt salts prevent hash equality checks).
+ */
+export async function loginCodeTakenByOther(
+  code: string,
+  excludeId?: number,
+): Promise<boolean> {
+  const rows = await sql<{ id: number; login_code_hash: string }>(
+    `select id, login_code_hash from people where login_code_hash is not null`,
+  );
+  for (const row of rows) {
+    if (excludeId != null && row.id === excludeId) continue;
+    if (verifyLoginCode(code, row.login_code_hash)) return true;
+  }
+  return false;
+}
+
+export function adminCodeIsWeak(): boolean {
+  const expected = configuredEditCode();
+  if (!expected) return true;
+  return expected.length < 16;
 }
 
 async function authenticate(
@@ -332,12 +499,12 @@ async function authenticate(
       ),
     };
   }
-  if (expected.length < MIN_CODE_LENGTH) {
+  if (expected.length < MIN_ADMIN_CODE_LENGTH) {
     return {
       ok: false,
       response: NextResponse.json(
         {
-          error: `EDIT_CODE muss mindestens ${MIN_CODE_LENGTH} Zeichen haben.`,
+          error: `EDIT_CODE muss mindestens ${MIN_ADMIN_CODE_LENGTH} Zeichen haben.`,
         },
         { status: 503 },
       ),
@@ -345,7 +512,7 @@ async function authenticate(
   }
 
   const provided = request.headers.get("x-edit-code")?.trim() ?? "";
-  if (!provided || provided.length < MIN_CODE_LENGTH) {
+  if (!provided || provided.length < MIN_ADMIN_CODE_LENGTH) {
     if (provided) {
       const until = await recordAuthFailure(aBucket, now);
       if (until) {

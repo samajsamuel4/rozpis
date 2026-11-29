@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ACCESS_BUILD, requireAccess } from "@/lib/access";
+import {
+  ACCESS_BUILD,
+  adminCodeIsWeak,
+  isAdmin,
+  requireAccess,
+} from "@/lib/access";
 import { monthBounds } from "@/lib/dates";
 import { isSampleMode, sql } from "@/lib/db";
 import { ensureDefaultShiftsForMonth } from "@/lib/defaultShifts";
@@ -15,6 +20,7 @@ export const dynamic = "force-dynamic";
 
 /**
  * Authenticated schedule read. Requires admin EDIT_CODE or a personal login code.
+ * Staff: guest reservation PII redacted; login-code flags hidden.
  */
 export async function GET(request: NextRequest) {
   const auth = await requireAccess(request);
@@ -28,12 +34,16 @@ export async function GET(request: NextRequest) {
     request.nextUrl.searchParams.get("month") ?? now.getMonth(),
   );
   const { start, end } = monthBounds(year, month);
+  const admin = isAdmin(auth.session);
 
-  const people = await sql<Person>(
+  const peopleRaw = await sql<Person>(
     `select id, name, color, work_start, work_end, created_at::text,
             (login_code_hash is not null) as has_login_code
      from people order by name`,
   );
+  const people = admin
+    ? peopleRaw
+    : peopleRaw.map((p) => ({ ...p, has_login_code: undefined }));
 
   // Di–So: everyone works by default (Öffnungszeiten); Mo stays closed.
   // Frei leave skips those days. Existing custom shifts are kept.
@@ -65,6 +75,8 @@ export async function GET(request: NextRequest) {
     [start, end],
   );
 
+  // Authenticated team (admin + staff) needs guest names for day-of ops.
+  // Unauthenticated callers never reach this route.
   const reservations = await sql<Reservation>(
     `select id, reservation_date::text as reservation_date,
             reservation_time, guest_count, guest_name, note,
@@ -104,6 +116,7 @@ export async function GET(request: NextRequest) {
     sampleMode: isSampleMode(),
     build: ACCESS_BUILD,
     auth: authPayload,
+    adminCodeWeak: admin ? adminCodeIsWeak() : false,
     people,
     shifts,
     leave,

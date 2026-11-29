@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   hashLoginCode,
-  MIN_CODE_LENGTH,
+  isAdmin,
+  loginCodeTakenByOther,
+  MIN_STAFF_CODE_LENGTH,
   requireAccess,
   requireAdmin,
 } from "@/lib/access";
@@ -28,28 +30,13 @@ function normalizeTime(value: string | undefined, fallback: string): string {
   return TIME_RE.test(v) ? v : fallback;
 }
 
-async function loginCodeConflict(
-  hash: string,
-  excludeId?: number,
-): Promise<boolean> {
-  const rows = excludeId
-    ? await sql<{ c: number }>(
-        `select count(*)::int as c from people
-         where login_code_hash = $1 and id <> $2`,
-        [hash, excludeId],
-      )
-    : await sql<{ c: number }>(
-        `select count(*)::int as c from people where login_code_hash = $1`,
-        [hash],
-      );
-  return (rows[0]?.c ?? 0) > 0;
-}
-
-function parseLoginCode(
+async function parseLoginCode(
   raw: string | null | undefined,
-):
+  excludeId?: number,
+): Promise<
   | { ok: true; hash: string | null; clear: boolean }
-  | { ok: false; error: string } {
+  | { ok: false; error: string }
+> {
   if (raw === undefined) {
     return { ok: true, hash: null, clear: false };
   }
@@ -57,10 +44,10 @@ function parseLoginCode(
     return { ok: true, hash: null, clear: true };
   }
   const code = raw.trim();
-  if (code.length < MIN_CODE_LENGTH) {
+  if (code.length < MIN_STAFF_CODE_LENGTH) {
     return {
       ok: false,
-      error: `Login-Code muss mindestens ${MIN_CODE_LENGTH} Zeichen haben.`,
+      error: `Login-Code muss mindestens ${MIN_STAFF_CODE_LENGTH} Zeichen haben.`,
     };
   }
   if (code.length > 64) {
@@ -71,6 +58,12 @@ function parseLoginCode(
     return {
       ok: false,
       error: "Login-Code darf nicht dem Admin-Code entsprechen.",
+    };
+  }
+  if (await loginCodeTakenByOther(code, excludeId)) {
+    return {
+      ok: false,
+      error: "Dieser Login-Code ist schon vergeben.",
     };
   }
   return { ok: true, hash: hashLoginCode(code), clear: false };
@@ -86,6 +79,14 @@ export async function GET(request: NextRequest) {
             (login_code_hash is not null) as has_login_code
      from people order by name`,
   );
+
+  // Staff: hide whether colleagues have login codes set.
+  if (!isAdmin(auth.session)) {
+    return NextResponse.json(
+      people.map((p) => ({ ...p, has_login_code: undefined })),
+    );
+  }
+
   return NextResponse.json(people);
 }
 
@@ -107,15 +108,9 @@ export async function POST(request: NextRequest) {
   }
   const workStart = normalizeTime(body.work_start, "08:00");
   const workEnd = normalizeTime(body.work_end, "16:00");
-  const parsed = parseLoginCode(body.login_code);
+  const parsed = await parseLoginCode(body.login_code);
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
-  }
-  if (parsed.hash && (await loginCodeConflict(parsed.hash))) {
-    return NextResponse.json(
-      { error: "Dieser Login-Code ist schon vergeben." },
-      { status: 409 },
-    );
   }
 
   const count = await sql<{ c: number }>("select count(*)::int as c from people");
@@ -160,20 +155,10 @@ export async function PATCH(request: NextRequest) {
 
   const hasLoginField = Object.prototype.hasOwnProperty.call(body, "login_code");
   const parsed = hasLoginField
-    ? parseLoginCode(body.login_code)
-    : ({ ok: true, hash: null, clear: false } as const);
+    ? await parseLoginCode(body.login_code, body.id)
+    : ({ ok: true as const, hash: null, clear: false } as const);
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
-  }
-  if (
-    hasLoginField &&
-    parsed.hash &&
-    (await loginCodeConflict(parsed.hash, body.id))
-  ) {
-    return NextResponse.json(
-      { error: "Dieser Login-Code ist schon vergeben." },
-      { status: 409 },
-    );
   }
 
   if (
