@@ -104,22 +104,9 @@ export default function RozpisApp() {
   // Phone: lock page scroll while any sheet/picker is open — only the sheet scrolls.
   useEffect(() => {
     const open = modal != null || gatePickerOpen || tetrisOpen;
-    if (!open) return;
-    const y = window.scrollY;
-    document.body.classList.add("modal-open");
-    document.body.style.position = "fixed";
-    document.body.style.top = `-${y}px`;
-    document.body.style.left = "0";
-    document.body.style.right = "0";
-    document.body.style.width = "100%";
+    document.body.classList.toggle("modal-open", open);
     return () => {
       document.body.classList.remove("modal-open");
-      document.body.style.position = "";
-      document.body.style.top = "";
-      document.body.style.left = "";
-      document.body.style.right = "";
-      document.body.style.width = "";
-      window.scrollTo(0, y);
     };
   }, [modal, gatePickerOpen, tetrisOpen]);
 
