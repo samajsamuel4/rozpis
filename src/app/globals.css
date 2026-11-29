@@ -959,7 +959,6 @@ a {
 body.modal-open {
   overflow: hidden;
   overscroll-behavior: none;
-  touch-action: none;
 }
 
 .modal-backdrop {
@@ -975,8 +974,6 @@ body.modal-open {
   backdrop-filter: blur(8px);
   overflow: hidden;
   overscroll-behavior: none;
-  /* Allow vertical pan inside the sheet only. */
-  touch-action: manipulation;
 }
 
 @media (min-width: 640px) {
@@ -995,7 +992,6 @@ body.modal-open {
   overflow-y: auto;
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
-  touch-action: pan-y;
   border-radius: 22px 22px 0 0;
   background: var(--panel-strong);
   border: 1px solid var(--line-strong);
