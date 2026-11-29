@@ -1328,265 +1328,119 @@ a {
   cursor: default;
 }
 
-.kitchen-backdrop {
+.tetris-backdrop {
   z-index: 80;
 }
 
-.kitchen-sheet {
-  max-width: 26rem;
-  max-height: min(94dvh, 820px);
+.tetris-sheet {
+  max-width: 24rem;
+  max-height: min(94dvh, 860px);
   overflow: auto;
 }
 
-.kitchen-progress {
-  margin-bottom: 0.85rem;
-  padding: 0.75rem 0.85rem;
-  border-radius: 14px;
-  border: 1px solid var(--line);
-  background: rgba(255, 255, 255, 0.03);
-}
-
-.kitchen-progress-top {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.75rem;
-  font-size: 0.9rem;
-  color: var(--ink-soft);
-}
-
-.kitchen-xp-track {
-  margin-top: 0.45rem;
-  height: 0.45rem;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  overflow: hidden;
-}
-
-.kitchen-xp-fill {
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, var(--emerald-bright), var(--gold));
-  transition: width 0.25s ease;
-}
-
-.kitchen-progress-meta {
+.tetris-hud {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.4rem 0.75rem;
-  margin-top: 0.45rem;
-  font-size: 0.72rem;
-  color: var(--ink-muted);
-}
-
-.kitchen-toast {
-  margin: 0 0 0.75rem;
-  padding: 0.55rem 0.75rem;
-  border-radius: 12px;
-  border: 1px solid color-mix(in srgb, var(--gold) 40%, transparent);
-  background: color-mix(in srgb, var(--gold) 16%, transparent);
-  color: #f6e7b8;
-  font-size: 0.88rem;
-  font-weight: 650;
-}
-
-.kitchen-sheet.is-shake {
-  animation: kitchen-shake 0.28s ease;
-}
-
-@keyframes kitchen-shake {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  25% {
-    transform: translateX(-6px);
-  }
-  75% {
-    transform: translateX(6px);
-  }
-}
-
-.kitchen-intro p {
-  margin: 0 0 0.75rem;
-  font-size: 0.92rem;
-  line-height: 1.4;
-  color: var(--ink-soft);
-}
-
-.kitchen-upgrade-grid {
-  display: grid;
-  gap: 0.45rem;
-  margin-bottom: 0.85rem;
-}
-
-.kitchen-upgrade {
-  display: grid;
-  gap: 0.15rem;
-  text-align: left;
-  min-height: 64px;
-  padding: 0.65rem 0.75rem;
-  border-radius: 14px;
-  border: 1px solid var(--line-strong);
-  background: rgba(255, 255, 255, 0.04);
-  color: var(--ink);
-}
-
-.kitchen-upgrade:disabled {
-  opacity: 0.45;
-}
-
-.kitchen-upgrade span {
-  font-size: 0.78rem;
-  color: var(--ink-muted);
-}
-
-.kitchen-upgrade-cost {
-  color: var(--gold) !important;
-  font-weight: 700;
-}
-
-.kitchen-unlock-list {
-  list-style: none;
-  margin: 0 0 1rem;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.45rem;
-}
-
-.kitchen-unlock-list li {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.35rem;
-  min-height: 42px;
-  padding: 0.45rem 0.55rem;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  font-size: 0.82rem;
-  font-weight: 650;
-}
-
-.kitchen-unlock-list li.is-locked {
-  opacity: 0.45;
-}
-
-.kitchen-hud {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 0.4rem 0.65rem;
+  gap: 0.35rem 0.65rem;
   margin-bottom: 0.65rem;
   font-size: 0.8rem;
   font-weight: 650;
   color: var(--ink-soft);
 }
 
-.kitchen-cook {
-  margin-bottom: 0.75rem;
-  padding: 0.9rem 0.9rem 1rem;
-  border-radius: 18px;
+.tetris-intro p {
+  margin: 0 0 0.75rem;
+  font-size: 0.92rem;
+  line-height: 1.4;
+  color: var(--ink-soft);
+}
+
+.tetris-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 0.75rem;
+  margin-bottom: 1rem;
+  font-size: 0.82rem;
+  font-weight: 700;
+}
+
+.tetris-board {
+  position: relative;
+  display: grid;
+  width: 100%;
+  max-width: 20rem;
+  margin-inline: auto;
+  aspect-ratio: 10 / 16;
+  border-radius: 14px;
   border: 1px solid var(--line-strong);
   background:
-    radial-gradient(circle at 50% 0%, rgba(217, 181, 106, 0.16), transparent 55%),
-    rgba(0, 0, 0, 0.3);
-  text-align: center;
-  transition:
-    border-color 0.15s ease,
-    background 0.15s ease;
+    linear-gradient(180deg, rgba(0, 0, 0, 0.35), rgba(0, 0, 0, 0.55)),
+    color-mix(in srgb, var(--emerald) 10%, transparent);
+  overflow: hidden;
+  touch-action: none;
 }
 
-.kitchen-cook.is-perfect {
-  border-color: color-mix(in srgb, var(--work) 60%, transparent);
+.tetris-cell {
+  border: 1px solid rgba(243, 235, 224, 0.035);
 }
 
-.kitchen-cook.is-good {
-  border-color: color-mix(in srgb, var(--gold) 55%, transparent);
+.tetris-cell.is-filled {
+  border-radius: 3px;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.15);
 }
 
-.kitchen-cook.is-miss {
-  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+.tetris-cell.is-ghost {
+  border-radius: 3px;
 }
 
-.kitchen-order-label {
-  margin: 0;
-  font-size: 0.72rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--ink-muted);
-}
-
-.kitchen-order-name {
-  margin: 0.25rem 0 0.85rem;
-  font-size: 1.65rem;
+.tetris-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  background: rgba(8, 6, 5, 0.72);
+  font-size: 1.35rem;
   font-weight: 750;
   color: var(--ink);
 }
 
-.kitchen-ring {
-  position: relative;
-  height: 1.15rem;
-  margin: 0 auto 0.9rem;
+.tetris-piece-name {
+  margin: 0.45rem 0 0;
+  text-align: center;
+  font-size: 0.9rem;
+  font-weight: 750;
+}
+
+.tetris-pad {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+  margin-top: 0.75rem;
   max-width: 18rem;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.08);
-  overflow: hidden;
-  border: 1px solid var(--line);
-}
-
-.kitchen-sweet {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--gold) 35%, transparent),
-    color-mix(in srgb, var(--work) 55%, transparent),
-    color-mix(in srgb, var(--gold) 35%, transparent)
-  );
-}
-
-.kitchen-marker {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 0.28rem;
-  margin-left: -0.14rem;
-  border-radius: 999px;
-  background: #fff;
-  box-shadow: 0 0 10px rgba(255, 255, 255, 0.55);
-}
-
-.kitchen-hit {
-  width: 100%;
-  max-width: 18rem;
-  min-height: 64px;
   margin-inline: auto;
-  border-radius: 18px;
-  border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent);
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--gold) 28%, transparent),
-    color-mix(in srgb, var(--emerald) 22%, transparent)
-  );
+}
+
+.tetris-pad-btn {
+  min-height: 48px;
+  border-radius: 14px;
+  border: 1px solid var(--line-strong);
+  background: rgba(255, 255, 255, 0.05);
   color: var(--ink);
   font-size: 1.15rem;
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-weight: 750;
   touch-action: manipulation;
 }
 
-.kitchen-hit:active {
-  transform: scale(0.98);
+.tetris-pad-btn:active {
+  background: color-mix(in srgb, var(--gold) 22%, transparent);
 }
 
-.kitchen-hit:disabled {
-  opacity: 0.55;
-}
-
-.kitchen-over {
-  margin-top: 0.9rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid var(--line);
-  text-align: center;
+.tetris-pad-drop {
+  grid-column: 1 / -1;
+  font-size: 0.95rem;
+  letter-spacing: 0.04em;
 }

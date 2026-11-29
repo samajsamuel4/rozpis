@@ -24,7 +24,7 @@ import {
   LEAVE_TYPE_COLORS,
 } from "@/lib/types";
 import ShoppingList from "@/components/ShoppingList";
-import SecretKitchen from "@/components/SecretKitchen";
+import SecretFoodTetris from "@/components/SecretFoodTetris";
 import TimeWheelPicker from "@/components/TimeWheelPicker";
 import {
   formatHoursAt,
@@ -98,7 +98,7 @@ export default function RozpisApp() {
   const [gateChoice, setGateChoice] = useState<GateChoice>(null);
   const [gatePickerOpen, setGatePickerOpen] = useState(false);
   const [enterPhase, setEnterPhase] = useState<EnterPhase>("idle");
-  const [kitchenOpen, setKitchenOpen] = useState(false);
+  const [tetrisOpen, setTetrisOpen] = useState(false);
   const logoPressRef = useRef<number | null>(null);
   const isAdmin = auth?.role === "admin";
 
@@ -113,7 +113,7 @@ export default function RozpisApp() {
     clearLogoPress();
     logoPressRef.current = window.setTimeout(() => {
       logoPressRef.current = null;
-      setKitchenOpen(true);
+      setTetrisOpen(true);
     }, 650);
   }
 
@@ -1327,7 +1327,7 @@ export default function RozpisApp() {
         onError={setError}
       />
 
-      <SecretKitchen open={kitchenOpen} onClose={() => setKitchenOpen(false)} />
+      <SecretFoodTetris open={tetrisOpen} onClose={() => setTetrisOpen(false)} />
     </div>
   );
 }
