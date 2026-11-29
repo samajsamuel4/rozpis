@@ -101,6 +101,28 @@ export default function RozpisApp() {
   const logoPressRef = useRef<number | null>(null);
   const isAdmin = auth?.role === "admin";
 
+  // Phone: lock page scroll while any sheet/picker is open — only the sheet scrolls.
+  useEffect(() => {
+    const open = modal != null || gatePickerOpen || tetrisOpen;
+    if (!open) return;
+    const y = window.scrollY;
+    document.body.classList.add("modal-open");
+    document.body.style.position = "fixed";
+    document.body.style.top = `-${y}px`;
+    document.body.style.left = "0";
+    document.body.style.right = "0";
+    document.body.style.width = "100%";
+    return () => {
+      document.body.classList.remove("modal-open");
+      document.body.style.position = "";
+      document.body.style.top = "";
+      document.body.style.left = "";
+      document.body.style.right = "";
+      document.body.style.width = "";
+      window.scrollTo(0, y);
+    };
+  }, [modal, gatePickerOpen, tetrisOpen]);
+
   function clearLogoPress() {
     if (logoPressRef.current != null) {
       window.clearTimeout(logoPressRef.current);
@@ -1858,12 +1880,12 @@ function PeopleModal({
                       className="field mt-1"
                       type="password"
                       autoComplete="new-password"
-                      minLength={12}
+                      minLength={8}
                       maxLength={64}
                       placeholder={
                         p.has_login_code
                           ? "leer = unverändert"
-                          : "mind. 12 Zeichen"
+                          : "mind. 8 Zeichen"
                       }
                       value={editLogin}
                       onChange={(e) => {
@@ -1986,14 +2008,14 @@ function PeopleModal({
             />
           </div>
           <label className="block text-sm font-semibold">
-            Login-Code (optional, mind. 12 Zeichen)
+            Login-Code (optional, mind. 8 Zeichen)
             <input
               className="field mt-1"
               type="password"
               autoComplete="new-password"
-              minLength={12}
+              minLength={8}
               maxLength={64}
-              placeholder="mind. 12 Zeichen"
+              placeholder="mind. 8 Zeichen"
               value={loginCode}
               onChange={(e) => setLoginCode(e.target.value)}
             />

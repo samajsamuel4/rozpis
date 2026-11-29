@@ -13,7 +13,7 @@ import { sql } from "@/lib/db";
  */
 export const MIN_ADMIN_CODE_LENGTH = 8;
 /** Min length for new personal staff login codes. */
-export const MIN_STAFF_CODE_LENGTH = 12;
+export const MIN_STAFF_CODE_LENGTH = 8;
 /** @deprecated Use MIN_ADMIN_CODE_LENGTH / MIN_STAFF_CODE_LENGTH. */
 export const MIN_CODE_LENGTH = MIN_ADMIN_CODE_LENGTH;
 /** Non-secret build stamp for deploy freshness. */
