@@ -27,9 +27,9 @@ const nextConfig: NextConfig = {
               "object-src 'none'",
               "img-src 'self' data: blob:",
               "font-src 'self' data:",
-              // Tailwind / Next inject runtime styles; scripts stay same-origin.
+              // Next.js hydrates with small inline boot scripts; styles need inline too.
               "style-src 'self' 'unsafe-inline'",
-              "script-src 'self'",
+              "script-src 'self' 'unsafe-inline'",
               "connect-src 'self'",
               "upgrade-insecure-requests",
             ].join("; "),

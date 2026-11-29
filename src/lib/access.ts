@@ -17,7 +17,7 @@ export const MIN_STAFF_CODE_LENGTH = 8;
 /** @deprecated Use MIN_ADMIN_CODE_LENGTH / MIN_STAFF_CODE_LENGTH. */
 export const MIN_CODE_LENGTH = MIN_ADMIN_CODE_LENGTH;
 /** Non-secret build stamp for deploy freshness. */
-export const ACCESS_BUILD = "2026-11-29-r13-security-harden";
+export const ACCESS_BUILD = "2026-11-29-r14-sheet-scroll";
 
 const FAIL_WINDOW_MS = 15 * 60 * 1000;
 const FAIL_MAX = 5;

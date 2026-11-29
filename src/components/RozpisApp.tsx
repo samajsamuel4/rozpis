@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
   asDay,
   calendarCells,
@@ -62,6 +63,17 @@ type Modal =
   | { type: "shopping" }
   | null;
 
+/** Sheets must mount on document.body — ancestors with transform (e.g. enter
+ *  animation) otherwise become the fixed containing block and clip off-screen. */
+function ModalPortal({ children }: { children: React.ReactNode }) {
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+  if (!mounted) return null;
+  return createPortal(children, document.body);
+}
+
 const STATUS_AT: Record<LeaveRequest["status"], string> = {
   pending: "Offen",
   approved: "Genehmigt",
@@ -104,8 +116,10 @@ export default function RozpisApp() {
   // Phone: lock page scroll while any sheet/picker is open — only the sheet scrolls.
   useEffect(() => {
     const open = modal != null || gatePickerOpen || tetrisOpen;
+    document.documentElement.classList.toggle("modal-open", open);
     document.body.classList.toggle("modal-open", open);
     return () => {
+      document.documentElement.classList.remove("modal-open");
       document.body.classList.remove("modal-open");
     };
   }, [modal, gatePickerOpen, tetrisOpen]);
@@ -1273,69 +1287,88 @@ export default function RozpisApp() {
       </section>
 
       {modal?.type === "day" ? (
-        <DayModal
-          date={modal.date}
-          people={state?.people ?? []}
-          shifts={(shiftsByDate.get(modal.date) ?? []).slice()}
-          leave={leaveByDate.get(modal.date) ?? []}
-          reservations={(reservationsByDate.get(modal.date) ?? []).slice()}
-          who={who}
-          isAdmin={isAdmin}
-          busy={busy}
-          unlocked={unlocked}
-          onClose={() => setModal(null)}
-          onSave={saveShift}
-          onDeleteShift={(id) => void deleteShift(id)}
-          onAddReservation={() =>
-            setModal({ type: "reservation", date: modal.date })
-          }
-          onDeleteReservation={(id) => void deleteReservation(id)}
-        />
+        <ModalPortal>
+          <DayModal
+            date={modal.date}
+            people={state?.people ?? []}
+            shifts={(shiftsByDate.get(modal.date) ?? []).slice()}
+            leave={leaveByDate.get(modal.date) ?? []}
+            reservations={(reservationsByDate.get(modal.date) ?? []).slice()}
+            who={who}
+            isAdmin={isAdmin}
+            busy={busy}
+            unlocked={unlocked}
+            onClose={() => setModal(null)}
+            onSave={saveShift}
+            onDeleteShift={(id) => void deleteShift(id)}
+            onAddReservation={() =>
+              setModal({ type: "reservation", date: modal.date })
+            }
+            onDeleteReservation={(id) => void deleteReservation(id)}
+          />
+        </ModalPortal>
       ) : null}
 
       {modal?.type === "leave" && (state?.people.length ?? 0) > 0 ? (
-        <LeaveModal
-          who={who}
-          people={state?.people ?? []}
-          isAdmin={isAdmin}
-          busy={busy}
-          onClose={() => setModal(null)}
-          onSubmit={requestLeave}
-        />
+        <ModalPortal>
+          <LeaveModal
+            who={who}
+            people={state?.people ?? []}
+            isAdmin={isAdmin}
+            busy={busy}
+            onClose={() => setModal(null)}
+            onSubmit={requestLeave}
+          />
+        </ModalPortal>
       ) : null}
 
       {modal?.type === "people" && isAdmin ? (
-        <PeopleModal
-          people={state?.people ?? []}
-          busy={busy}
-          onClose={() => setModal(null)}
-          onAdd={addPerson}
-          onRename={renamePerson}
-          onRemove={removePerson}
-          onLock={lockEditing}
-        />
+        <ModalPortal>
+          <PeopleModal
+            people={state?.people ?? []}
+            busy={busy}
+            onClose={() => setModal(null)}
+            onAdd={addPerson}
+            onRename={renamePerson}
+            onRemove={removePerson}
+            onLock={lockEditing}
+          />
+        </ModalPortal>
       ) : null}
 
       {modal?.type === "reservation" ? (
-        <ReservationSheet
-          initialDate={modal.date ?? todayIso}
-          busy={busy}
-          unlocked={unlocked}
-          reservations={state?.reservations ?? []}
-          onClose={() => setModal(null)}
-          onSubmit={saveReservation}
-          onDelete={(id) => void deleteReservation(id)}
-        />
+        <ModalPortal>
+          <ReservationSheet
+            initialDate={modal.date ?? todayIso}
+            busy={busy}
+            unlocked={unlocked}
+            reservations={state?.reservations ?? []}
+            onClose={() => setModal(null)}
+            onSubmit={saveReservation}
+            onDelete={(id) => void deleteReservation(id)}
+          />
+        </ModalPortal>
       ) : null}
 
-      <ShoppingList
-        open={modal?.type === "shopping"}
-        editCode={editCode}
-        onClose={() => setModal(null)}
-        onError={setError}
-      />
+      {modal?.type === "shopping" ? (
+        <ModalPortal>
+          <ShoppingList
+            open
+            editCode={editCode}
+            onClose={() => setModal(null)}
+            onError={setError}
+          />
+        </ModalPortal>
+      ) : null}
 
-      <SecretFoodTetris open={tetrisOpen} onClose={() => setTetrisOpen(false)} />
+      {tetrisOpen ? (
+        <ModalPortal>
+          <SecretFoodTetris
+            open={tetrisOpen}
+            onClose={() => setTetrisOpen(false)}
+          />
+        </ModalPortal>
+      ) : null}
     </div>
   );
 }
@@ -2066,7 +2099,7 @@ function ReservationSheet({
       role="presentation"
     >
       <div
-        className="modal-sheet shopping-sheet"
+        className="modal-sheet"
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
@@ -2086,7 +2119,7 @@ function ReservationSheet({
           </button>
         </div>
 
-        <ul className="mb-4 max-h-[32vh] space-y-2 overflow-auto pr-0.5">
+        <ul className="mb-4 space-y-2 pr-0.5">
           {reservations.length === 0 ? (
             <li className="text-sm text-[var(--ink-muted)]">
               Noch keine Reservierungen in diesem Monat.
@@ -2132,7 +2165,7 @@ function ReservationSheet({
         </ul>
 
         <form
-          className="mt-auto space-y-3 border-t border-[var(--line)] pt-3"
+          className="space-y-3 border-t border-[var(--line)] pt-3"
           onSubmit={(e) => {
             e.preventDefault();
             void onSubmit({
