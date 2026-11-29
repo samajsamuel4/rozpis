@@ -186,14 +186,15 @@ a {
   animation: app-reveal 0.85s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
+/* Opacity-only: a lingering transform on .app-enter creates a containing
+   block for position:fixed sheets and pins them to the tall page, not the
+   viewport (blank/clipped phone modals). */
 @keyframes app-reveal {
   from {
     opacity: 0;
-    transform: scale(1.04);
   }
   to {
     opacity: 1;
-    transform: scale(1);
   }
 }
 
@@ -956,6 +957,7 @@ a {
 }
 
 /* Lock page scroll while any sheet/modal is open (set from JS). */
+html.modal-open,
 body.modal-open {
   overflow: hidden;
   overscroll-behavior: none;
@@ -963,7 +965,13 @@ body.modal-open {
 
 .modal-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  max-height: 100dvh;
   background: rgba(5, 4, 3, 0.72);
   display: flex;
   align-items: flex-end;
@@ -972,6 +980,7 @@ body.modal-open {
   z-index: 40;
   animation: fade-in 0.2s ease-out;
   backdrop-filter: blur(8px);
+  /* Backdrop itself must not steal scroll; the sheet scrolls. */
   overflow: hidden;
   overscroll-behavior: none;
 }
@@ -983,11 +992,14 @@ body.modal-open {
   }
 }
 
+/*
+ * Phone sheets: one scroll container for the whole sheet so tall content
+ * (Team, Tag, Frei, Reservierung, Einkauf) is always reachable.
+ * Do not use overflow:hidden here — that clipped forms and catalogs.
+ */
 .modal-sheet {
   width: min(520px, 100%);
-  max-height: min(90dvh, 860px);
-  display: flex;
-  flex-direction: column;
+  max-height: min(92dvh, 860px);
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -1047,10 +1059,10 @@ body.modal-open {
 
 .shopping-sheet {
   width: min(430px, 100%);
-  max-height: min(90dvh, 900px);
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
+  max-height: min(92dvh, 900px);
+  /* Whole sheet scrolls — do not clip with overflow:hidden. */
+  overflow-x: hidden;
+  overflow-y: auto;
   padding-bottom: calc(1rem + env(safe-area-inset-bottom));
 }
 
@@ -1108,11 +1120,7 @@ body.modal-open {
   list-style: none;
   margin: 0;
   padding: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  -webkit-overflow-scrolling: touch;
-  flex: 1 1 auto;
-  min-height: 0;
+  /* Grow with items; parent .modal-sheet scrolls the rest. */
   border: 1px solid var(--line);
   border-radius: 14px;
   background: rgba(0, 0, 0, 0.22);
@@ -1286,7 +1294,13 @@ body.modal-open {
 
 .gate-picker-backdrop {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  max-height: 100dvh;
   z-index: 60;
   display: flex;
   align-items: flex-end;
