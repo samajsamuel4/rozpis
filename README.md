@@ -7,7 +7,7 @@ Team duty roster for Restaurant Fitz (de-AT UI): shifts, Frei, reservations, sho
 Public URL with **personal login codes** per colleague, plus one **admin** secret `EDIT_CODE` (Cursor App Secret).
 
 - **Gate:** pick your name, then enter that person’s code / the admin secret (admin works under any name; Admin is not listed).
-- **Staff:** each person gets their own login code (set by admin under Team, **min. 12 characters**). They can open the app, edit their own shifts/Frei, and handle reservations/shopping.
+- **Staff:** each person gets their own login code (set by admin under Team, **min. 8 characters**). They can open the app, edit their own shifts/Frei, and handle reservations/shopping.
 - **Admin:** `EDIT_CODE` unlocks full control (team roster, login codes, approve Frei, edit anyone’s shifts). Use a long random secret (**16+ characters** recommended; 8+ still accepted for existing deploys).
 - Failed unlocks are rate-limited **per client**, not for the whole team.
 - Personal codes are stored as **salted scrypt** hashes (legacy unsalted SHA-256 is verified once and upgraded on login). The admin code stays only in app secrets.

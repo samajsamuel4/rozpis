@@ -955,6 +955,13 @@ a {
   }
 }
 
+/* Lock page scroll while any sheet/modal is open (set from JS). */
+body.modal-open {
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
 .modal-backdrop {
   position: fixed;
   inset: 0;
@@ -966,6 +973,10 @@ a {
   z-index: 40;
   animation: fade-in 0.2s ease-out;
   backdrop-filter: blur(8px);
+  overflow: hidden;
+  overscroll-behavior: none;
+  /* Allow vertical pan inside the sheet only. */
+  touch-action: manipulation;
 }
 
 @media (min-width: 640px) {
@@ -977,12 +988,18 @@ a {
 
 .modal-sheet {
   width: min(520px, 100%);
-  max-height: min(92vh, 860px);
-  overflow: auto;
+  max-height: min(90dvh, 860px);
+  display: flex;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   border-radius: 22px 22px 0 0;
   background: var(--panel-strong);
   border: 1px solid var(--line-strong);
-  padding: 1.35rem 1.25rem calc(1.25rem + env(safe-area-inset-bottom));
+  padding: 1.1rem 1.1rem calc(1rem + env(safe-area-inset-bottom));
   box-shadow: var(--shadow);
   animation: rise-in 0.28s ease-out;
 }
@@ -991,6 +1008,29 @@ a {
   .modal-sheet {
     border-radius: 20px;
     padding: 1.5rem;
+    max-height: min(88dvh, 860px);
+  }
+}
+
+/* Compact time wheels on phone so day/leave sheets fit better. */
+@media (max-width: 639px) {
+  .time-wheel-face,
+  .time-wheel-scroll {
+    height: 148px;
+  }
+
+  .time-wheel-pad {
+    height: 54px;
+  }
+
+  .time-wheel-item {
+    height: 36px;
+    font-size: 1.2rem;
+  }
+
+  .time-wheel-highlight {
+    height: 36px;
+    margin-top: -18px;
   }
 }
 
@@ -1011,9 +1051,10 @@ a {
 
 .shopping-sheet {
   width: min(430px, 100%);
-  max-height: min(94dvh, 900px);
+  max-height: min(90dvh, 900px);
   display: flex;
   flex-direction: column;
+  overflow: hidden;
   padding-bottom: calc(1rem + env(safe-area-inset-bottom));
 }
 
@@ -1072,8 +1113,10 @@ a {
   margin: 0;
   padding: 0;
   overflow: auto;
-  flex: 1;
-  min-height: 180px;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  flex: 1 1 auto;
+  min-height: 0;
   border: 1px solid var(--line);
   border-radius: 14px;
   background: rgba(0, 0, 0, 0.22);
@@ -1253,13 +1296,20 @@ a {
   align-items: flex-end;
   justify-content: center;
   padding: 0.75rem;
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
   background: rgba(0, 0, 0, 0.55);
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 .gate-picker-sheet {
   width: min(26rem, 100%);
   max-height: min(70dvh, 520px);
-  overflow: auto;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   border-radius: 18px 18px 14px 14px;
   border: 1px solid var(--line-strong);
   background: var(--panel-strong);
@@ -1334,8 +1384,11 @@ a {
 
 .tetris-sheet {
   max-width: 24rem;
-  max-height: min(94dvh, 860px);
-  overflow: auto;
+  max-height: min(90dvh, 860px);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .tetris-hud {
