@@ -11,6 +11,7 @@ import {
 type Props = {
   open: boolean;
   editCode: string;
+  restaurantSlug: string;
   onClose: () => void;
   onError: (message: string | null) => void;
 };
@@ -18,6 +19,7 @@ type Props = {
 export default function ShoppingList({
   open,
   editCode,
+  restaurantSlug,
   onClose,
   onError,
 }: Props) {
@@ -34,15 +36,19 @@ export default function ShoppingList({
     return {
       "content-type": "application/json",
       "x-edit-code": editCode,
+      "x-restaurant-slug": restaurantSlug,
     };
-  }, [editCode]);
+  }, [editCode, restaurantSlug]);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch("/api/shopping", {
         cache: "no-store",
-        headers: { "x-edit-code": editCode },
+        headers: {
+          "x-edit-code": editCode,
+          "x-restaurant-slug": restaurantSlug,
+        },
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => null)) as {
@@ -58,7 +64,7 @@ export default function ShoppingList({
     } finally {
       setLoading(false);
     }
-  }, [editCode, onError]);
+  }, [editCode, restaurantSlug, onError, headers]);
 
   useEffect(() => {
     if (!open) return;
@@ -165,7 +171,7 @@ export default function ShoppingList({
 
   function zettelText() {
     return [
-      "Einkaufsliste — FitzTeam",
+      "Einkaufsliste — Rozpis",
       ...selected.map((item) => `• ${item.label}`),
     ].join("\n");
   }

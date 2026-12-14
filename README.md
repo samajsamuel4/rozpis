@@ -1,17 +1,23 @@
-# FitzTeam (Rozpis)
+# Rozpis
 
-Team duty roster for Restaurant Fitz (de-AT UI): shifts, Frei, reservations, shopping.
+Dienstplan + Gastro Pack für kleine Betriebe (DACH).  
+Multi-tenant: jeder Betrieb hat eigenen Link `/t/[slug]`.
 
-## Access model
+Früher: intern **FitzTeam** für Restaurant Fitz (`/t/fitz`).
 
-Public URL with **personal login codes** per colleague, plus one **admin** secret `EDIT_CODE` (Cursor App Secret).
+## Features
 
-- **Gate:** pick your name, then enter that person’s code / the admin secret (admin works under any name; Admin is not listed).
-- **Staff:** each person gets their own login code (set by admin under Team, **min. 8 characters**). They can open the app, edit their own shifts/Frei, and handle reservations/shopping.
-- **Admin:** `EDIT_CODE` unlocks full control (team roster, login codes, approve Frei, edit anyone’s shifts). Use a long random secret (**16+ characters** recommended; 8+ still accepted for existing deploys).
-- Failed unlocks are rate-limited **per client**, not for the whole team.
-- Personal codes are stored as **salted scrypt** hashes (legacy unsalted SHA-256 is verified once and upgraded on login). The admin code stays only in app secrets.
-- Public `/api/gate` returns names only (no “has login code” flags) and is rate-limited.
+- Dienstplan, Frei, Team-Login-Codes
+- Reservierungen & Einkauf
+- **Gastro Pack:** Kalkulation, Prep-Listen, Inventur
+- Self-serve Signup (`/signup`) mit Admin-Code pro Betrieb
+- Marketing + Preise auf `/`
+
+## Access
+
+- **Staff:** persönlicher Login-Code (Admin setzt ihn unter Team)
+- **Admin:** `EDIT_CODE` App-Secret (plattformweit) **oder** Admin-Code des Betriebs
+- API: Header `X-Edit-Code` + `X-Restaurant-Slug`
 
 ## Local
 
@@ -19,18 +25,27 @@ Public URL with **personal login codes** per colleague, plus one **admin** secre
 env -u DATABASE_URL EDIT_CODE=dev-local-demo-code npm run dev
 ```
 
-Sample mode (in-memory PGlite) has **no personal login codes** — unlock with `EDIT_CODE` only. Production refuses sample mode unless `DATABASE_URL` is set (or `ALLOW_SAMPLE_MODE=1` for intentional demos).
+Dann:
 
-Without `DATABASE_URL` the app uses in-memory PGlite + sample schedule data (banner in UI).
+- Landing: http://127.0.0.1:3000/
+- Demo Fitz: http://127.0.0.1:3000/t/fitz
+- Signup: http://127.0.0.1:3000/signup
+
+Sample mode (PGlite) ohne `DATABASE_URL` — Unlock mit `EDIT_CODE`.
 
 ## Stack
 
 - Next.js App Router
-- Postgres via `cursor-app.json` + `migrations/` (publish-app)
-- Auth via `X-Edit-Code` (admin secret or personal login code)
+- Postgres via `cursor-app.json` + `migrations/`
+- Auth via codes (scrypt)
 
 ## Scripts
 
-- `npm run dev` — development server
-- `npm run build` — production build + migrate when `DATABASE_URL` is set
-- `npm start` — start production server
+- `npm run dev`
+- `npm run build` (+ migrate wenn `DATABASE_URL` gesetzt)
+- `npm start`
+
+## Roadmap
+
+1. Stripe Checkout für Starter/Pro
+2. AI-Rezeption als Add-on (nächster Produkt-Schritt)

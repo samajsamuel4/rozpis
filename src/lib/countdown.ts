@@ -1,7 +1,11 @@
 import { asDay, parseISODate, toISODate } from "@/lib/dates";
 import { openingHoursFor, type OpeningHours } from "@/lib/hours";
+import {
+  DEFAULT_OPENING_HOURS,
+  type WeekOpeningHours,
+} from "@/lib/openingHours";
 
-/** Fitz kitchen clock — Vienna / Bratislava local. */
+/** Default kitchen clock — Vienna. */
 export const FITZ_TZ = "Europe/Vienna";
 
 export type OpenCountdown =
@@ -31,9 +35,9 @@ type LocalParts = {
   iso: string;
 };
 
-function localParts(now: Date): LocalParts {
+function localParts(now: Date, timeZone: string): LocalParts {
   const fmt = new Intl.DateTimeFormat("en-GB", {
-    timeZone: FITZ_TZ,
+    timeZone,
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -60,22 +64,21 @@ function localParts(now: Date): LocalParts {
   };
 }
 
-/** Instant for HH:MM on a calendar day in Fitz TZ. */
-function instantOnDay(isoDay: string, hhmm: string): Date {
+/** Instant for HH:MM on a calendar day in the given TZ. */
+function instantOnDay(
+  isoDay: string,
+  hhmm: string,
+  timeZone: string,
+): Date {
   const [h, m] = hhmm.split(":").map(Number);
-  // Walk a UTC guess then correct via formatter (handles CET/CEST).
   const [y, mo, d] = asDay(isoDay).split("-").map(Number);
-  let guess = Date.UTC(y, mo - 1, d, h - 1, m, 0); // Vienna ≈ UTC+1/+2
+  let guess = Date.UTC(y, mo - 1, d, h - 1, m, 0);
   for (let i = 0; i < 4; i++) {
-    const parts = localParts(new Date(guess));
+    const parts = localParts(new Date(guess), timeZone);
     const wantMins = h * 60 + m;
     const gotMins = parts.hour * 60 + parts.minute;
     const dayDrift =
-      parts.iso === isoDay
-        ? 0
-        : parts.iso < isoDay
-          ? -24 * 60
-          : 24 * 60;
+      parts.iso === isoDay ? 0 : parts.iso < isoDay ? -24 * 60 : 24 * 60;
     const deltaMins = wantMins - (gotMins + dayDrift);
     if (deltaMins === 0 && parts.iso === isoDay) {
       return new Date(guess);
@@ -100,12 +103,14 @@ function addDaysIso(iso: string, days: number): string {
 function findNextOpen(
   from: Date,
   fromIso: string,
+  hoursCfg: WeekOpeningHours,
+  timeZone: string,
 ): { day: string; hours: OpeningHours; at: Date } | null {
   for (let i = 0; i < 8; i++) {
     const day = addDaysIso(fromIso, i);
-    const hours = openingHoursFor(day);
+    const hours = openingHoursFor(day, hoursCfg);
     if (!hours) continue;
-    const openAt = instantOnDay(day, hours.start);
+    const openAt = instantOnDay(day, hours.start, timeZone);
     if (openAt.getTime() > from.getTime()) {
       return { day, hours, at: openAt };
     }
@@ -122,15 +127,19 @@ function dayRelation(
   return weekdayShort(targetIso);
 }
 
-/** Live restaurant countdown from opening hours (Mo closed, etc.). */
-export function openCountdownAt(now: Date): OpenCountdown {
-  const local = localParts(now);
+/** Live restaurant countdown from opening hours. */
+export function openCountdownAt(
+  now: Date,
+  hoursCfg: WeekOpeningHours = DEFAULT_OPENING_HOURS,
+  timeZone: string = FITZ_TZ,
+): OpenCountdown {
+  const local = localParts(now, timeZone);
   const today = local.iso;
-  const hours = openingHoursFor(today);
+  const hours = openingHoursFor(today, hoursCfg);
 
   if (hours) {
-    const openAt = instantOnDay(today, hours.start);
-    const closeAt = instantOnDay(today, hours.end);
+    const openAt = instantOnDay(today, hours.start, timeZone);
+    const closeAt = instantOnDay(today, hours.end, timeZone);
     if (now.getTime() < openAt.getTime()) {
       return {
         kind: "until_open",
@@ -148,13 +157,12 @@ export function openCountdownAt(now: Date): OpenCountdown {
     }
   }
 
-  const next = findNextOpen(now, today);
+  const next = findNextOpen(now, today, hoursCfg, timeZone);
   if (!next) {
     return { kind: "closed", nextAt: null, nextLabel: null };
   }
 
   const rel = dayRelation(today, next.day);
-  // Soon until next open (e.g. late evening → tomorrow morning)
   if (
     (rel === "heute" || rel === "morgen") &&
     next.at.getTime() - now.getTime() <= 18 * 60 * 60 * 1000

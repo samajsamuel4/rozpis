@@ -8,6 +8,7 @@ import {
 import { monthBounds } from "@/lib/dates";
 import { isSampleMode, sql } from "@/lib/db";
 import { ensureDefaultShiftsForMonth } from "@/lib/defaultShifts";
+import { openingHoursSummary } from "@/lib/openingHours";
 import type {
   LeaveRequest,
   Person,
@@ -19,13 +20,14 @@ import type {
 export const dynamic = "force-dynamic";
 
 /**
- * Authenticated schedule read. Requires admin EDIT_CODE or a personal login code.
- * Staff: guest reservation PII redacted; login-code flags hidden.
+ * Authenticated schedule read. Requires admin code or a personal login code.
+ * Staff: login-code flags hidden.
  */
 export async function GET(request: NextRequest) {
   const auth = await requireAccess(request);
   if (!auth.ok) return auth.response;
 
+  const restaurant = auth.restaurant;
   const now = new Date();
   const year = Number(
     request.nextUrl.searchParams.get("year") ?? now.getFullYear(),
@@ -39,15 +41,21 @@ export async function GET(request: NextRequest) {
   const peopleRaw = await sql<Person>(
     `select id, name, color, work_start, work_end, created_at::text,
             (login_code_hash is not null) as has_login_code
-     from people order by name`,
+     from people
+     where restaurant_id = $1
+     order by name`,
+    [restaurant.id],
   );
   const people = admin
     ? peopleRaw
     : peopleRaw.map((p) => ({ ...p, has_login_code: undefined }));
 
-  // Di–So: everyone works by default (Öffnungszeiten); Mo stays closed.
-  // Frei leave skips those days. Existing custom shifts are kept.
-  await ensureDefaultShiftsForMonth(year, month);
+  await ensureDefaultShiftsForMonth(
+    year,
+    month,
+    restaurant.id,
+    restaurant.opening_hours,
+  );
 
   const shifts = await sql<Shift>(
     `select s.id, s.person_id, s.work_date::text as work_date,
@@ -55,9 +63,10 @@ export async function GET(request: NextRequest) {
             p.name as person_name, p.color as person_color
      from shifts s
      join people p on p.id = s.person_id
-     where s.work_date >= $1::date and s.work_date <= $2::date
+     where s.restaurant_id = $3
+       and s.work_date >= $1::date and s.work_date <= $2::date
      order by s.work_date, s.start_time, p.name`,
-    [start, end],
+    [start, end, restaurant.id],
   );
 
   const leave = await sql<LeaveRequest>(
@@ -68,23 +77,23 @@ export async function GET(request: NextRequest) {
             p.name as person_name, p.color as person_color
      from leave_requests l
      join people p on p.id = l.person_id
-     where l.status <> 'cancelled'
+     where l.restaurant_id = $3
+       and l.status <> 'cancelled'
        and l.start_date <= $2::date
        and l.end_date >= $1::date
      order by l.start_date, p.name`,
-    [start, end],
+    [start, end, restaurant.id],
   );
 
-  // Authenticated team (admin + staff) needs guest names for day-of ops.
-  // Unauthenticated callers never reach this route.
   const reservations = await sql<Reservation>(
     `select id, reservation_date::text as reservation_date,
             reservation_time, guest_count, guest_name, note,
             created_at::text
      from reservations
-     where reservation_date >= $1::date and reservation_date <= $2::date
+     where restaurant_id = $3
+       and reservation_date >= $1::date and reservation_date <= $2::date
      order by reservation_date, reservation_time, guest_name`,
-    [start, end],
+    [start, end, restaurant.id],
   );
 
   const reservationTotals: ReservationDayTotal[] = [];
@@ -116,7 +125,16 @@ export async function GET(request: NextRequest) {
     sampleMode: isSampleMode(),
     build: ACCESS_BUILD,
     auth: authPayload,
-    adminCodeWeak: admin ? adminCodeIsWeak() : false,
+    adminCodeWeak: admin ? adminCodeIsWeak(restaurant) : false,
+    restaurant: {
+      id: restaurant.id,
+      slug: restaurant.slug,
+      name: restaurant.name,
+      timezone: restaurant.timezone,
+      openingHours: restaurant.opening_hours,
+      openingHoursSummary: openingHoursSummary(restaurant.opening_hours),
+      plan: restaurant.plan,
+    },
     people,
     shifts,
     leave,

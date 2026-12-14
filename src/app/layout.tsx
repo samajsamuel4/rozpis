@@ -15,9 +15,9 @@ const manrope = Manrope({
 });
 
 export const metadata: Metadata = {
-  title: "FitzTeam",
+  title: "Rozpis — Dienstplan für Gastro",
   description:
-    "Dienstplan, freie Tage, Reservierungen und Einkauf für Restaurant Fitz.",
+    "Schichten, Frei, Reservierungen, Einkauf und Gastro Pack für kleine Betriebe im DACH-Raum.",
 };
 
 export const viewport: Viewport = {

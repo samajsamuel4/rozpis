@@ -25,6 +25,7 @@ import {
   LEAVE_TYPE_COLORS,
 } from "@/lib/types";
 import ShoppingList from "@/components/ShoppingList";
+import GastroPack from "@/components/GastroPack";
 import SecretFoodTetris from "@/components/SecretFoodTetris";
 import TimeWheelPicker from "@/components/TimeWheelPicker";
 import {
@@ -40,11 +41,17 @@ import {
   isClosedDay,
   openingHoursFor,
 } from "@/lib/hours";
+import { DEFAULT_OPENING_HOURS } from "@/lib/openingHours";
 
-const WHO_KEY = "rozpis-who-am-i";
-const FILTER_KEY = "rozpis-person-filter";
-const EDIT_KEY = "rozpis-edit-code";
-const GATE_KEY = "rozpis-gate-choice";
+function storageKeys(slug: string) {
+  const s = slug || "fitz";
+  return {
+    who: `rozpis:${s}:who-am-i`,
+    filter: `rozpis:${s}:person-filter`,
+    edit: `rozpis:${s}:edit-code`,
+    gate: `rozpis:${s}:gate-choice`,
+  };
+}
 
 type EnterPhase = "idle" | "zoom-in" | "zoom-out" | "done";
 
@@ -61,6 +68,7 @@ type Modal =
   | { type: "people" }
   | { type: "reservation"; date?: string }
   | { type: "shopping" }
+  | { type: "gastro" }
   | null;
 
 /** Sheets must mount on document.body — ancestors with transform (e.g. enter
@@ -85,7 +93,13 @@ function parseLocalDay(iso: string): Date {
   return new Date(y, m - 1, d, 12, 0, 0);
 }
 
-export default function RozpisApp() {
+export default function RozpisApp({
+  restaurantSlug = "fitz",
+}: {
+  restaurantSlug?: string;
+}) {
+  const slug = restaurantSlug.trim().toLowerCase() || "fitz";
+  const keys = useMemo(() => storageKeys(slug), [slug]);
   const now = useMemo(() => new Date(), []);
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth());
@@ -110,8 +124,24 @@ export default function RozpisApp() {
   const [gatePickerOpen, setGatePickerOpen] = useState(false);
   const [enterPhase, setEnterPhase] = useState<EnterPhase>("idle");
   const [tetrisOpen, setTetrisOpen] = useState(false);
+  const [gateRestaurantName, setGateRestaurantName] = useState<string | null>(
+    null,
+  );
   const logoPressRef = useRef<number | null>(null);
   const isAdmin = auth?.role === "admin";
+  const brandName = state?.restaurant?.name || gateRestaurantName || "Rozpis";
+  const hoursCfg = state?.restaurant?.openingHours || DEFAULT_OPENING_HOURS;
+  const timezone = state?.restaurant?.timezone || "Europe/Vienna";
+
+  function apiHeaders(code?: string, json = false): HeadersInit {
+    const headers: HeadersInit = {
+      "x-restaurant-slug": slug,
+    };
+    if (json) headers["content-type"] = "application/json";
+    const token = (code ?? editCode).trim();
+    if (token) headers["x-edit-code"] = token;
+    return headers;
+  }
 
   // Phone: lock page scroll while any sheet/picker is open — only the sheet scrolls.
   useEffect(() => {
@@ -143,19 +173,16 @@ export default function RozpisApp() {
     setLoading(true);
     setError(null);
     try {
-      const headers: HeadersInit = {};
-      const token = (code ?? editCode).trim();
-      if (token) headers["x-edit-code"] = token;
       const res = await fetch(`/api/state?year=${y}&month=${m}`, {
         cache: "no-store",
-        headers,
+        headers: apiHeaders(code),
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => null)) as {
           error?: string;
         } | null;
         if (res.status === 401) {
-          sessionStorage.removeItem(EDIT_KEY);
+          sessionStorage.removeItem(keys.edit);
           setUnlocked(false);
           setEditCode("");
           setEditDraft("");
@@ -213,10 +240,7 @@ export default function RozpisApp() {
       try {
         const res = await fetch("/api/unlock", {
           method: "POST",
-          headers: {
-            "content-type": "application/json",
-            "x-edit-code": trimmed,
-          },
+          headers: apiHeaders(trimmed, true),
           body: JSON.stringify({ personId: choice.personId }),
         });
         const j = (await res.json().catch(() => null)) as {
@@ -253,17 +277,17 @@ export default function RozpisApp() {
         if (nextAuth.role === "staff") {
           setWhoId(nextAuth.personId);
           setFilterPersonId(nextAuth.personId);
-          localStorage.setItem(WHO_KEY, String(nextAuth.personId));
-          localStorage.setItem(FILTER_KEY, String(nextAuth.personId));
+          localStorage.setItem(keys.who, String(nextAuth.personId));
+          localStorage.setItem(keys.filter, String(nextAuth.personId));
         } else if (choice.personId) {
           // Admin via EDIT_CODE — still remember who was selected on the gate.
           setWhoId(choice.personId);
-          localStorage.setItem(WHO_KEY, String(choice.personId));
+          localStorage.setItem(keys.who, String(choice.personId));
         }
         setEditCode(trimmed);
         setEditDraft(trimmed);
-        sessionStorage.setItem(EDIT_KEY, trimmed);
-        sessionStorage.setItem(GATE_KEY, JSON.stringify(choice));
+        sessionStorage.setItem(keys.edit, trimmed);
+        sessionStorage.setItem(keys.gate, JSON.stringify(choice));
         setUnlocked(true);
         setGateError(null);
         setGatePickerOpen(false);
@@ -273,8 +297,8 @@ export default function RozpisApp() {
         return true;
       } catch (e) {
         if (fromSession) {
-          sessionStorage.removeItem(EDIT_KEY);
-          sessionStorage.removeItem(GATE_KEY);
+          sessionStorage.removeItem(keys.edit);
+          sessionStorage.removeItem(keys.gate);
         }
         setUnlocked(false);
         setEditCode("");
@@ -306,9 +330,9 @@ export default function RozpisApp() {
   enterWithCodeRef.current = enterWithCode;
 
   useEffect(() => {
-    const raw = localStorage.getItem(WHO_KEY);
+    const raw = localStorage.getItem(keys.who);
     if (raw) setWhoId(Number(raw));
-    const filterRaw = localStorage.getItem(FILTER_KEY);
+    const filterRaw = localStorage.getItem(keys.filter);
     if (filterRaw === "all" || filterRaw === "") {
       setFilterPersonId(null);
     } else if (filterRaw) {
@@ -319,17 +343,28 @@ export default function RozpisApp() {
     let cancelled = false;
     void (async () => {
       try {
-        const res = await fetch("/api/gate", { cache: "no-store" });
+        const res = await fetch("/api/gate", {
+          cache: "no-store",
+          headers: { "x-restaurant-slug": slug },
+        });
         if (res.ok) {
-          const data = (await res.json()) as { people?: GatePerson[] };
-          if (!cancelled) setGatePeople(data.people ?? []);
+          const data = (await res.json()) as {
+            people?: GatePerson[];
+            restaurant?: { name?: string };
+          };
+          if (!cancelled) {
+            setGatePeople(data.people ?? []);
+            if (data.restaurant?.name) {
+              setGateRestaurantName(data.restaurant.name);
+            }
+          }
         }
       } catch {
         /* gate list is optional for admin-only first login */
       }
 
       if (cancelled) return;
-      const savedChoiceRaw = sessionStorage.getItem(GATE_KEY) ?? "";
+      const savedChoiceRaw = sessionStorage.getItem(keys.gate) ?? "";
       let choice: GateChoice = null;
       if (savedChoiceRaw) {
         try {
@@ -350,7 +385,7 @@ export default function RozpisApp() {
           /* ignore */
         }
       }
-      const saved = sessionStorage.getItem(EDIT_KEY) ?? "";
+      const saved = sessionStorage.getItem(keys.edit) ?? "";
       if (saved && choice) {
         void enterWithCodeRef.current(saved, choice, true);
       } else {
@@ -368,14 +403,14 @@ export default function RozpisApp() {
     if (auth?.role === "staff") {
       if (whoId !== auth.personId) {
         setWhoId(auth.personId);
-        localStorage.setItem(WHO_KEY, String(auth.personId));
+        localStorage.setItem(keys.who, String(auth.personId));
       }
       return;
     }
     if (whoId && state.people.some((p) => p.id === whoId)) return;
     const first = state.people[0]?.id ?? null;
     setWhoId(first);
-    if (first != null) localStorage.setItem(WHO_KEY, String(first));
+    if (first != null) localStorage.setItem(keys.who, String(first));
   }, [state, whoId, auth]);
 
   useEffect(() => {
@@ -385,7 +420,7 @@ export default function RozpisApp() {
       !state.people.some((p) => p.id === filterPersonId)
     ) {
       setFilterPersonId(null);
-      localStorage.setItem(FILTER_KEY, "all");
+      localStorage.setItem(keys.filter, "all");
     }
   }, [state, filterPersonId]);
 
@@ -396,13 +431,13 @@ export default function RozpisApp() {
     return () => window.clearInterval(id);
   }, []);
 
-  const countdown = useMemo(() => openCountdownAt(clock), [clock]);
+  const countdown = useMemo(
+    () => openCountdownAt(clock, hoursCfg, timezone),
+    [clock, hoursCfg, timezone],
+  );
 
   function mutateHeaders(): HeadersInit {
-    return {
-      "content-type": "application/json",
-      "x-edit-code": editCode,
-    };
+    return apiHeaders(undefined, true);
   }
 
   function lockEditing() {
@@ -411,8 +446,8 @@ export default function RozpisApp() {
     setEditDraft("");
     setAuth(null);
     setState(null);
-    sessionStorage.removeItem(EDIT_KEY);
-    sessionStorage.removeItem(GATE_KEY);
+    sessionStorage.removeItem(keys.edit);
+    sessionStorage.removeItem(keys.gate);
     setGateError(null);
     setEnterPhase("idle");
   }
@@ -488,12 +523,12 @@ export default function RozpisApp() {
 
   function pickWho(id: number) {
     setWhoId(id);
-    localStorage.setItem(WHO_KEY, String(id));
+    localStorage.setItem(keys.who, String(id));
   }
 
   function pickFilter(id: number | null) {
     setFilterPersonId(id);
-    localStorage.setItem(FILTER_KEY, id == null ? "all" : String(id));
+    localStorage.setItem(keys.filter, id == null ? "all" : String(id));
     if (id != null) pickWho(id);
   }
 
@@ -553,7 +588,7 @@ export default function RozpisApp() {
     try {
       const res = await fetch(`/api/shifts?id=${id}`, {
         method: "DELETE",
-        headers: { "x-edit-code": editCode },
+        headers: apiHeaders(),
       });
       if (!res.ok)
         throw new Error(await readApiError(res, "Schicht konnte nicht gelöscht werden"));
@@ -713,7 +748,7 @@ export default function RozpisApp() {
     try {
       const res = await fetch(`/api/reservations?id=${id}`, {
         method: "DELETE",
-        headers: { "x-edit-code": editCode },
+        headers: apiHeaders(),
       });
       if (!res.ok)
         throw new Error(
@@ -740,7 +775,7 @@ export default function RozpisApp() {
     try {
       const res = await fetch(`/api/people?id=${id}`, {
         method: "DELETE",
-        headers: { "x-edit-code": editCode },
+        headers: apiHeaders(),
       });
       if (!res.ok)
         throw new Error(await readApiError(res, "Löschen fehlgeschlagen"));
@@ -760,7 +795,7 @@ export default function RozpisApp() {
       <div className="gate-shell">
         <div className="gate-panel gate-panel-center">
           <h1 className="brand-title text-[clamp(3.6rem,17vw,5.8rem)]">
-            FitzTeam
+            {brandName}
           </h1>
           <p className="gate-prompt mt-5">Laden…</p>
         </div>
@@ -776,7 +811,7 @@ export default function RozpisApp() {
       <div className="gate-shell">
         <div className="gate-panel gate-panel-center">
           <h1 className="brand-title text-[clamp(3.6rem,17vw,5.8rem)]">
-            FitzTeam
+            {brandName}
           </h1>
           <p className="gate-prompt mt-4">
             Namen wählen, dann Code eingeben.
@@ -907,23 +942,23 @@ export default function RozpisApp() {
           className={`login-zoom-overlay is-${enterPhase}`}
           aria-hidden
         >
-          <h1 className="brand-title login-zoom-logo">FitzTeam</h1>
+          <h1 className="brand-title login-zoom-logo">{brandName}</h1>
         </div>
       ) : null}
 
       <header className="app-header anim-rise mb-3">
         <div className="app-header-brand">
-          <p className="eyebrow mb-1">Restaurant Fitz</p>
+          <p className="eyebrow mb-1">Rozpis</p>
           <h1
             className="brand-title brand-secret text-[clamp(2.35rem,11vw,3rem)]"
-            title="FitzTeam"
+            title={brandName}
             onPointerDown={startLogoPress}
             onPointerUp={clearLogoPress}
             onPointerLeave={clearLogoPress}
             onPointerCancel={clearLogoPress}
             onContextMenu={(e) => e.preventDefault()}
           >
-            FitzTeam
+            {brandName}
           </h1>
           {state?.sampleMode ? (
             <p className="mt-1.5 text-sm text-[var(--gold)]">
@@ -946,6 +981,13 @@ export default function RozpisApp() {
           onClick={() => setModal({ type: "shopping" })}
         >
           Einkauf
+        </button>
+        <button
+          type="button"
+          className="btn btn-action btn-action-reserve"
+          onClick={() => setModal({ type: "gastro" })}
+        >
+          Gastro
         </button>
         <button
           type="button"
@@ -1070,7 +1112,7 @@ export default function RozpisApp() {
                 : rawLeave.filter((l) => l.person_id === filterPersonId);
             const dayRes = reservationTotalsByDate.get(cell.date);
             const isToday = cell.date === todayIso;
-            const closed = isClosedDay(cell.date);
+            const closed = isClosedDay(cell.date, hoursCfg);
             const showRes =
               filterPersonId == null && dayRes && dayRes.guests > 0;
             return (
@@ -1298,6 +1340,7 @@ export default function RozpisApp() {
             isAdmin={isAdmin}
             busy={busy}
             unlocked={unlocked}
+            hoursCfg={hoursCfg}
             onClose={() => setModal(null)}
             onSave={saveShift}
             onDeleteShift={(id) => void deleteShift(id)}
@@ -1355,9 +1398,44 @@ export default function RozpisApp() {
           <ShoppingList
             open
             editCode={editCode}
+            restaurantSlug={slug}
             onClose={() => setModal(null)}
             onError={setError}
           />
+        </ModalPortal>
+      ) : null}
+
+      {modal?.type === "gastro" ? (
+        <ModalPortal>
+          <div
+            className="modal-backdrop"
+            onClick={() => setModal(null)}
+            role="presentation"
+          >
+            <div
+              className="modal-sheet"
+              onClick={(e) => e.stopPropagation()}
+              role="dialog"
+              aria-modal="true"
+            >
+              <div className="mb-4 flex items-start justify-between gap-3">
+                <div>
+                  <h3 className="section-title text-2xl">Gastro Pack</h3>
+                  <p className="text-sm text-[var(--ink-soft)]">
+                    Kalkulation, Prep und Inventur.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-ghost px-3"
+                  onClick={() => setModal(null)}
+                >
+                  ✕
+                </button>
+              </div>
+              <GastroPack editCode={editCode} restaurantSlug={slug} />
+            </div>
+          </div>
         </ModalPortal>
       ) : null}
 
@@ -1419,6 +1497,7 @@ function DayModal({
   isAdmin,
   busy,
   unlocked,
+  hoursCfg,
   onClose,
   onSave,
   onDeleteShift,
@@ -1434,6 +1513,7 @@ function DayModal({
   isAdmin: boolean;
   busy: boolean;
   unlocked: boolean;
+  hoursCfg: typeof DEFAULT_OPENING_HOURS;
   onClose: () => void;
   onSave: (input: {
     person_id: number;
@@ -1451,8 +1531,8 @@ function DayModal({
   const editablePeople = isAdmin
     ? people
     : people.filter((p) => p.id === who?.id);
-  const hours = openingHoursFor(date);
-  const closed = isClosedDay(date);
+  const hours = openingHoursFor(date, hoursCfg);
+  const closed = isClosedDay(date, hoursCfg);
   const [personId, setPersonId] = useState(initialPerson?.id ?? 0);
   const [start, setStart] = useState(
     mine?.start_time ?? hours?.start ?? "16:00",
@@ -1462,11 +1542,11 @@ function DayModal({
 
   useEffect(() => {
     const current = shifts.find((s) => s.person_id === personId);
-    const dayHours = openingHoursFor(date);
+    const dayHours = openingHoursFor(date, hoursCfg);
     setStart(current?.start_time ?? dayHours?.start ?? "16:00");
     setEnd(current?.end_time ?? dayHours?.end ?? "22:00");
     setNote(current?.note ?? "");
-  }, [personId, shifts, date]);
+  }, [personId, shifts, date, hoursCfg]);
 
   return (
     <div className="modal-backdrop" onClick={onClose} role="presentation">

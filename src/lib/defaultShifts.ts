@@ -1,6 +1,10 @@
 import { asDay, monthBounds, parseISODate, toISODate } from "@/lib/dates";
 import { sql } from "@/lib/db";
 import { isClosedDay, openingHoursFor } from "@/lib/hours";
+import {
+  DEFAULT_OPENING_HOURS,
+  type WeekOpeningHours,
+} from "@/lib/openingHours";
 
 type LeaveSpan = {
   person_id: number;
@@ -28,25 +32,26 @@ function eachDay(startIso: string, endIso: string): string[] {
 }
 
 /**
- * Ensure every colleague has a work shift on each open day (not Monday)
- * in the month, unless they already have Frei for that day.
- *
- * Reads existing rows first and only inserts missing pairs (no per-cell
- * INSERT storm on every calendar load). Short process memo avoids repeat
- * work within a few minutes for the same month.
+ * Ensure every colleague has a work shift on each open day in the month,
+ * unless they already have Frei for that day.
  */
 export async function ensureDefaultShiftsForMonth(
   year: number,
   month: number,
+  restaurantId: number,
+  hoursCfg: WeekOpeningHours = DEFAULT_OPENING_HOURS,
 ): Promise<void> {
-  const key = `${year}-${month}`;
+  const key = `${restaurantId}:${year}-${month}`;
   const g = globalThis as GlobalEnsure;
   g.__rozpisEnsuredMonths ??= new Map();
   const last = g.__rozpisEnsuredMonths.get(key) ?? 0;
   if (Date.now() - last < 3 * 60_000) return;
 
   const { start, end } = monthBounds(year, month);
-  const people = await sql<{ id: number }>("select id from people order by id");
+  const people = await sql<{ id: number }>(
+    "select id from people where restaurant_id = $1 order by id",
+    [restaurantId],
+  );
   if (people.length === 0) {
     g.__rozpisEnsuredMonths.set(key, Date.now());
     return;
@@ -55,17 +60,19 @@ export async function ensureDefaultShiftsForMonth(
   const leave = await sql<LeaveSpan>(
     `select person_id, start_date::text as start_date, end_date::text as end_date
      from leave_requests
-     where status <> 'cancelled'
+     where restaurant_id = $3
+       and status <> 'cancelled'
        and start_date <= $2::date
        and end_date >= $1::date`,
-    [start, end],
+    [start, end, restaurantId],
   );
 
   const existing = await sql<{ person_id: number; work_date: string }>(
     `select person_id, work_date::text as work_date
      from shifts
-     where work_date >= $1::date and work_date <= $2::date`,
-    [start, end],
+     where restaurant_id = $3
+       and work_date >= $1::date and work_date <= $2::date`,
+    [start, end, restaurantId],
   );
   const have = new Set(
     existing.map((r) => `${r.person_id}|${asDay(r.work_date)}`),
@@ -79,8 +86,8 @@ export async function ensureDefaultShiftsForMonth(
   }> = [];
 
   for (const iso of eachDay(start, end)) {
-    if (isClosedDay(iso)) continue;
-    const hours = openingHoursFor(iso);
+    if (isClosedDay(iso, hoursCfg)) continue;
+    const hours = openingHoursFor(iso, hoursCfg);
     if (!hours) continue;
 
     for (const person of people) {
@@ -99,14 +106,13 @@ export async function ensureDefaultShiftsForMonth(
     }
   }
 
-  // Cap writes per request so authenticated reads cannot amplify endlessly.
   const batch = missing.slice(0, 80);
   for (const row of batch) {
     await sql(
-      `insert into shifts (person_id, work_date, start_time, end_time, note)
-       values ($1, $2::date, $3, $4, '')
+      `insert into shifts (restaurant_id, person_id, work_date, start_time, end_time, note)
+       values ($1, $2, $3::date, $4, $5, '')
        on conflict (person_id, work_date) do nothing`,
-      [row.personId, row.day, row.start, row.end],
+      [restaurantId, row.personId, row.day, row.start, row.end],
     );
   }
 
@@ -115,13 +121,11 @@ export async function ensureDefaultShiftsForMonth(
   }
 }
 
-/** Drop memo so Frei cancel / roster changes refill promptly. */
 export function invalidateDefaultShiftMemo(): void {
   const g = globalThis as GlobalEnsure;
   g.__rozpisEnsuredMonths?.clear();
 }
 
-/** Remove work shifts while Frei covers those days. */
 export async function clearShiftsForLeave(
   personId: number,
   startDate: string,

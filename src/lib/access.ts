@@ -6,6 +6,10 @@ import {
 } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
+import {
+  requireRestaurant,
+  type Restaurant,
+} from "@/lib/tenant";
 
 /**
  * Min length for admin EDIT_CODE (existing deploys may use 8+).
@@ -17,7 +21,7 @@ export const MIN_STAFF_CODE_LENGTH = 8;
 /** @deprecated Use MIN_ADMIN_CODE_LENGTH / MIN_STAFF_CODE_LENGTH. */
 export const MIN_CODE_LENGTH = MIN_ADMIN_CODE_LENGTH;
 /** Non-secret build stamp for deploy freshness. */
-export const ACCESS_BUILD = "2026-11-29-r14-sheet-scroll";
+export const ACCESS_BUILD = "2026-12-14-multitenant-r1";
 
 const FAIL_WINDOW_MS = 15 * 60 * 1000;
 const FAIL_MAX = 5;
@@ -36,6 +40,9 @@ const SCRYPT_PREFIX = "scrypt$";
 export type AuthSession =
   | { role: "admin" }
   | { role: "staff"; personId: number; personName: string };
+
+export type AuthOk = { ok: true; session: AuthSession; restaurant: Restaurant };
+export type AuthFail = { ok: false; response: NextResponse };
 
 type RateRow = {
   bucket: string;
@@ -389,9 +396,6 @@ export function assertSameOrigin(request: NextRequest): NextResponse | null {
   );
 }
 
-type AuthOk = { ok: true; session: AuthSession };
-type AuthFail = { ok: false; response: NextResponse };
-
 async function upgradeLoginHashIfNeeded(
   personId: number,
   code: string,
@@ -409,10 +413,12 @@ async function upgradeLoginHashIfNeeded(
 }
 
 /**
- * Resolve X-Edit-Code as either admin EDIT_CODE or a personal staff login code.
+ * Resolve X-Edit-Code as platform EDIT_CODE, per-tenant admin hash,
+ * or a personal staff login code in this restaurant.
  */
 async function resolveCode(
   provided: string,
+  restaurant: Restaurant,
 ): Promise<AuthSession | null> {
   const expected = configuredEditCode();
   if (expected && expected.length >= MIN_ADMIN_CODE_LENGTH) {
@@ -421,13 +427,21 @@ async function resolveCode(
     }
   }
 
+  if (
+    restaurant.admin_code_hash &&
+    verifyLoginCode(provided, restaurant.admin_code_hash)
+  ) {
+    return { role: "admin" };
+  }
+
   const rows = await sql<{
     id: number;
     name: string;
     login_code_hash: string;
   }>(
     `select id, name, login_code_hash from people
-     where login_code_hash is not null`,
+     where restaurant_id = $1 and login_code_hash is not null`,
+    [restaurant.id],
   );
 
   let matched: { id: number; name: string; stored: string } | null = null;
@@ -449,14 +463,17 @@ async function resolveCode(
 
 /**
  * Whether the plaintext code is already used by another person
- * (scrypt salts prevent hash equality checks).
+ * in the same restaurant (scrypt salts prevent hash equality checks).
  */
 export async function loginCodeTakenByOther(
   code: string,
+  restaurantId: number,
   excludeId?: number,
 ): Promise<boolean> {
   const rows = await sql<{ id: number; login_code_hash: string }>(
-    `select id, login_code_hash from people where login_code_hash is not null`,
+    `select id, login_code_hash from people
+     where restaurant_id = $1 and login_code_hash is not null`,
+    [restaurantId],
   );
   for (const row of rows) {
     if (excludeId != null && row.id === excludeId) continue;
@@ -465,7 +482,8 @@ export async function loginCodeTakenByOther(
   return false;
 }
 
-export function adminCodeIsWeak(): boolean {
+export function adminCodeIsWeak(restaurant?: Restaurant): boolean {
+  if (restaurant?.admin_code_hash) return false;
   const expected = configuredEditCode();
   if (!expected) return true;
   return expected.length < 16;
@@ -478,6 +496,10 @@ async function authenticate(
   const originBlock = assertSameOrigin(request);
   if (originBlock) return { ok: false, response: originBlock };
 
+  const tenant = await requireRestaurant(request);
+  if (!tenant.ok) return tenant;
+  const restaurant = tenant.restaurant;
+
   const now = Date.now();
   const aBucket = authBucket(request);
 
@@ -487,19 +509,22 @@ async function authenticate(
   }
 
   const expected = configuredEditCode();
-  if (!expected) {
+  const hasPlatformAdmin =
+    Boolean(expected) && (expected?.length ?? 0) >= MIN_ADMIN_CODE_LENGTH;
+  const hasTenantAdmin = Boolean(restaurant.admin_code_hash);
+  if (!hasPlatformAdmin && !hasTenantAdmin) {
     return {
       ok: false,
       response: NextResponse.json(
         {
           error:
-            "Zugang deaktiviert: EDIT_CODE fehlt in den App-Einstellungen.",
+            "Zugang deaktiviert: kein Admin-Code für diesen Betrieb (EDIT_CODE oder Betriebs-Admin).",
         },
         { status: 503 },
       ),
     };
   }
-  if (expected.length < MIN_ADMIN_CODE_LENGTH) {
+  if (expected && expected.length > 0 && expected.length < MIN_ADMIN_CODE_LENGTH) {
     return {
       ok: false,
       response: NextResponse.json(
@@ -528,7 +553,7 @@ async function authenticate(
     };
   }
 
-  const session = await resolveCode(provided);
+  const session = await resolveCode(provided, restaurant);
   if (!session) {
     const until = await recordAuthFailure(aBucket, now);
     if (until) {
@@ -561,7 +586,7 @@ async function authenticate(
     }
   }
 
-  return { ok: true, session };
+  return { ok: true, session, restaurant };
 }
 
 /** Authenticated read (schedule / shopping). */

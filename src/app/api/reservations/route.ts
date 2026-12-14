@@ -7,7 +7,6 @@ export const dynamic = "force-dynamic";
 
 const TIME_RE = /^\d{2}:\d{2}$/;
 
-/** Reservations: any authenticated user (ops). */
 export async function POST(request: NextRequest) {
   const auth = await requireMutate(request);
   if (!auth.ok) return auth.response;
@@ -41,12 +40,19 @@ export async function POST(request: NextRequest) {
 
   const rows = await sql<Reservation>(
     `insert into reservations
-       (reservation_date, reservation_time, guest_count, guest_name, note)
-     values ($1::date, $2, $3, $4, $5)
+       (restaurant_id, reservation_date, reservation_time, guest_count, guest_name, note)
+     values ($1, $2::date, $3, $4, $5, $6)
      returning id, reservation_date::text as reservation_date,
                reservation_time, guest_count, guest_name, note,
                created_at::text`,
-    [body.reservation_date, time, guests, name, body.note?.trim() ?? ""],
+    [
+      auth.restaurant.id,
+      body.reservation_date,
+      time,
+      guests,
+      name,
+      body.note?.trim() ?? "",
+    ],
   );
   return NextResponse.json(rows[0], { status: 201 });
 }
@@ -70,8 +76,8 @@ export async function PATCH(request: NextRequest) {
   const existing = await sql<Reservation>(
     `select id, reservation_date::text as reservation_date, reservation_time,
             guest_count, guest_name, note, created_at::text
-     from reservations where id = $1`,
-    [body.id],
+     from reservations where id = $1 and restaurant_id = $2`,
+    [body.id, auth.restaurant.id],
   );
   if (!existing[0]) {
     return NextResponse.json({ error: "Nicht gefunden" }, { status: 404 });
@@ -109,11 +115,11 @@ export async function PATCH(request: NextRequest) {
        guest_count = $4,
        guest_name = $5,
        note = $6
-     where id = $1
+     where id = $1 and restaurant_id = $7
      returning id, reservation_date::text as reservation_date,
                reservation_time, guest_count, guest_name, note,
                created_at::text`,
-    [body.id, date, time, guests, name, note],
+    [body.id, date, time, guests, name, note, auth.restaurant.id],
   );
   return NextResponse.json(rows[0]);
 }
@@ -126,6 +132,9 @@ export async function DELETE(request: NextRequest) {
   if (!id) {
     return NextResponse.json({ error: "ID fehlt" }, { status: 400 });
   }
-  await sql("delete from reservations where id = $1", [id]);
+  await sql("delete from reservations where id = $1 and restaurant_id = $2", [
+    id,
+    auth.restaurant.id,
+  ]);
   return new NextResponse(null, { status: 204 });
 }

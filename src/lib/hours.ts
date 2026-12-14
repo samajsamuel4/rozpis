@@ -1,25 +1,34 @@
 import { asDay, parseISODate } from "@/lib/dates";
+import {
+  DEFAULT_OPENING_HOURS,
+  type OpeningHours,
+  type WeekOpeningHours,
+} from "@/lib/openingHours";
 
-export type OpeningHours = { start: string; end: string };
+export type { OpeningHours, WeekOpeningHours };
 
-/** Fitz kitchen week: Mo closed; Di–Do 16–22; Fr–Sa 11–22; So 11–22. */
+/** 0 = Monday … 6 = Sunday (matches calendarCells Monday-first) */
 export function weekdayIndex(iso: string): number {
-  // 0 = Monday … 6 = Sunday (matches calendarCells Monday-first)
   return (parseISODate(asDay(iso)).getDay() + 6) % 7;
 }
 
-export function isClosedDay(iso: string): boolean {
-  return weekdayIndex(iso) === 0;
+export function isClosedDay(
+  iso: string,
+  hours: WeekOpeningHours = DEFAULT_OPENING_HOURS,
+): boolean {
+  return openingHoursFor(iso, hours) == null;
 }
 
-export function openingHoursFor(iso: string): OpeningHours | null {
-  if (isClosedDay(iso)) return null;
+export function openingHoursFor(
+  iso: string,
+  hours: WeekOpeningHours = DEFAULT_OPENING_HOURS,
+): OpeningHours | null {
   const wd = weekdayIndex(iso);
-  // Di–Do (1–3)
-  if (wd >= 1 && wd <= 3) return { start: "16:00", end: "22:00" };
-  // Fr–So (4–6)
-  return { start: "11:00", end: "22:00" };
+  const slot = hours[String(wd)];
+  if (!slot) return null;
+  return { start: slot.start, end: slot.end };
 }
 
+/** @deprecated Prefer openingHoursSummary(restaurant.opening_hours). */
 export const OPENING_HOURS_SUMMARY =
   "Mo geschlossen · Di–Do 16–22 · Fr–Sa 11–22";

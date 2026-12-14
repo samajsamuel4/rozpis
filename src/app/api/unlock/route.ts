@@ -5,7 +5,7 @@ import { sql } from "@/lib/db";
 export const dynamic = "force-dynamic";
 
 /**
- * Unlock with personal code for a selected person, or admin EDIT_CODE
+ * Unlock with personal code for a selected person, or admin code
  * under any selected name (admin is never listed on the gate).
  * Body: { personId?: number }.
  */
@@ -25,13 +25,16 @@ export async function POST(request: NextRequest) {
       ? Number(body.personId)
       : null;
 
-  // Universal admin secret works with any (or no) selected name.
   if (auth.session.role === "admin") {
     return NextResponse.json({
       ok: true,
       role: "admin" as const,
       personId: null,
       personName: null,
+      restaurant: {
+        slug: auth.restaurant.slug,
+        name: auth.restaurant.name,
+      },
     });
   }
 
@@ -50,8 +53,11 @@ export async function POST(request: NextRequest) {
   }
 
   const rows = await sql<{ id: number; name: string }>(
-    `select id, name from people where id = $1 and login_code_hash is not null`,
-    [personId],
+    `select id, name from people
+     where id = $1
+       and restaurant_id = $2
+       and login_code_hash is not null`,
+    [personId, auth.restaurant.id],
   );
   if (!rows[0]) {
     return NextResponse.json(
@@ -65,5 +71,9 @@ export async function POST(request: NextRequest) {
     role: "staff" as const,
     personId: rows[0].id,
     personName: rows[0].name,
+    restaurant: {
+      slug: auth.restaurant.slug,
+      name: auth.restaurant.name,
+    },
   });
 }

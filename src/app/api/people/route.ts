@@ -32,6 +32,7 @@ function normalizeTime(value: string | undefined, fallback: string): string {
 
 async function parseLoginCode(
   raw: string | null | undefined,
+  restaurantId: number,
   excludeId?: number,
 ): Promise<
   | { ok: true; hash: string | null; clear: boolean }
@@ -60,7 +61,7 @@ async function parseLoginCode(
       error: "Login-Code darf nicht dem Admin-Code entsprechen.",
     };
   }
-  if (await loginCodeTakenByOther(code, excludeId)) {
+  if (await loginCodeTakenByOther(code, restaurantId, excludeId)) {
     return {
       ok: false,
       error: "Dieser Login-Code ist schon vergeben.",
@@ -69,7 +70,6 @@ async function parseLoginCode(
   return { ok: true, hash: hashLoginCode(code), clear: false };
 }
 
-/** Roster read: any authenticated user (admin or staff). */
 export async function GET(request: NextRequest) {
   const auth = await requireAccess(request);
   if (!auth.ok) return auth.response;
@@ -77,10 +77,12 @@ export async function GET(request: NextRequest) {
   const people = await sql<Person>(
     `select id, name, color, work_start, work_end, created_at::text,
             (login_code_hash is not null) as has_login_code
-     from people order by name`,
+     from people
+     where restaurant_id = $1
+     order by name`,
+    [auth.restaurant.id],
   );
 
-  // Staff: hide whether colleagues have login codes set.
   if (!isAdmin(auth.session)) {
     return NextResponse.json(
       people.map((p) => ({ ...p, has_login_code: undefined })),
@@ -90,7 +92,6 @@ export async function GET(request: NextRequest) {
   return NextResponse.json(people);
 }
 
-/** Create colleague — admin only. Optional personal login_code. */
 export async function POST(request: NextRequest) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
@@ -108,25 +109,27 @@ export async function POST(request: NextRequest) {
   }
   const workStart = normalizeTime(body.work_start, "08:00");
   const workEnd = normalizeTime(body.work_end, "16:00");
-  const parsed = await parseLoginCode(body.login_code);
+  const parsed = await parseLoginCode(body.login_code, auth.restaurant.id);
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
 
-  const count = await sql<{ c: number }>("select count(*)::int as c from people");
+  const count = await sql<{ c: number }>(
+    "select count(*)::int as c from people where restaurant_id = $1",
+    [auth.restaurant.id],
+  );
   const color =
     body.color?.trim() || COLORS[(count[0]?.c ?? 0) % COLORS.length];
   const rows = await sql<Person>(
-    `insert into people (name, color, work_start, work_end, login_code_hash)
-     values ($1, $2, $3, $4, $5)
+    `insert into people (restaurant_id, name, color, work_start, work_end, login_code_hash)
+     values ($1, $2, $3, $4, $5, $6)
      returning id, name, color, work_start, work_end, created_at::text,
                (login_code_hash is not null) as has_login_code`,
-    [name, color, workStart, workEnd, parsed.hash],
+    [auth.restaurant.id, name, color, workStart, workEnd, parsed.hash],
   );
   return NextResponse.json(rows[0], { status: 201 });
 }
 
-/** Update colleague — admin only. Pass login_code to set/change; "" to clear. */
 export async function PATCH(request: NextRequest) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
@@ -155,7 +158,7 @@ export async function PATCH(request: NextRequest) {
 
   const hasLoginField = Object.prototype.hasOwnProperty.call(body, "login_code");
   const parsed = hasLoginField
-    ? await parseLoginCode(body.login_code, body.id)
+    ? await parseLoginCode(body.login_code, auth.restaurant.id, body.id)
     : ({ ok: true as const, hash: null, clear: false } as const);
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
@@ -181,7 +184,7 @@ export async function PATCH(request: NextRequest) {
          when $6::boolean then $7
          else login_code_hash
        end
-     where id = $1
+     where id = $1 and restaurant_id = $8
      returning id, name, color, work_start, work_end, created_at::text,
                (login_code_hash is not null) as has_login_code`,
     [
@@ -192,6 +195,7 @@ export async function PATCH(request: NextRequest) {
       workEnd ?? null,
       hasLoginField,
       hasLoginField ? (parsed.clear ? null : parsed.hash) : null,
+      auth.restaurant.id,
     ],
   );
   if (!rows[0]) {
@@ -200,7 +204,6 @@ export async function PATCH(request: NextRequest) {
   return NextResponse.json(rows[0]);
 }
 
-/** Delete colleague — admin only. */
 export async function DELETE(request: NextRequest) {
   const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
@@ -209,6 +212,9 @@ export async function DELETE(request: NextRequest) {
   if (!id) {
     return NextResponse.json({ error: "ID fehlt" }, { status: 400 });
   }
-  await sql("delete from people where id = $1", [id]);
+  await sql("delete from people where id = $1 and restaurant_id = $2", [
+    id,
+    auth.restaurant.id,
+  ]);
   return new NextResponse(null, { status: 204 });
 }

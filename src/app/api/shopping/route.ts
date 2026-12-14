@@ -15,7 +15,9 @@ export async function GET(request: NextRequest) {
   const items = await sql<ShoppingItem>(
     `select id, category, label, done, sort_order, created_at::text
      from shopping_items
+     where restaurant_id = $1
      order by category, sort_order, id`,
+    [auth.restaurant.id],
   );
   return NextResponse.json({ items });
 }
@@ -39,16 +41,16 @@ export async function POST(request: NextRequest) {
 
   const max = await sql<{ m: number }>(
     `select coalesce(max(sort_order), 0)::int as m
-     from shopping_items where category = $1`,
-    [category],
+     from shopping_items where restaurant_id = $1 and category = $2`,
+    [auth.restaurant.id, category],
   );
   const sortOrder = (max[0]?.m ?? 0) + 1;
 
   const rows = await sql<ShoppingItem>(
-    `insert into shopping_items (category, label, sort_order)
-     values ($1, $2, $3)
+    `insert into shopping_items (restaurant_id, category, label, sort_order)
+     values ($1, $2, $3, $4)
      returning id, category, label, done, sort_order, created_at::text`,
-    [category, label, sortOrder],
+    [auth.restaurant.id, category, label, sortOrder],
   );
   return NextResponse.json(rows[0], { status: 201 });
 }
@@ -68,8 +70,8 @@ export async function PATCH(request: NextRequest) {
 
   const existing = await sql<ShoppingItem>(
     `select id, category, label, done, sort_order, created_at::text
-     from shopping_items where id = $1`,
-    [body.id],
+     from shopping_items where id = $1 and restaurant_id = $2`,
+    [body.id, auth.restaurant.id],
   );
   if (!existing[0]) {
     return NextResponse.json({ error: "Nicht gefunden" }, { status: 404 });
@@ -86,9 +88,9 @@ export async function PATCH(request: NextRequest) {
   const rows = await sql<ShoppingItem>(
     `update shopping_items
      set done = $2, label = $3
-     where id = $1
+     where id = $1 and restaurant_id = $4
      returning id, category, label, done, sort_order, created_at::text`,
-    [body.id, done, label],
+    [body.id, done, label, auth.restaurant.id],
   );
   return NextResponse.json(rows[0]);
 }
@@ -101,6 +103,9 @@ export async function DELETE(request: NextRequest) {
   if (!id) {
     return NextResponse.json({ error: "ID fehlt" }, { status: 400 });
   }
-  await sql("delete from shopping_items where id = $1", [id]);
+  await sql(
+    "delete from shopping_items where id = $1 and restaurant_id = $2",
+    [id, auth.restaurant.id],
+  );
   return new NextResponse(null, { status: 204 });
 }

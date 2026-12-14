@@ -56,6 +56,16 @@ export type ReservationDayTotal = {
   count: number;
 };
 
+export type RestaurantInfo = {
+  id: number;
+  slug: string;
+  name: string;
+  timezone: string;
+  openingHours: Record<string, { start: string; end: string } | null>;
+  openingHoursSummary: string;
+  plan: "trial" | "starter" | "pro";
+};
+
 export type AppState = {
   sampleMode: boolean;
   /** Non-secret build stamp for deploy/review freshness. */
@@ -64,6 +74,7 @@ export type AppState = {
   auth?: AuthInfo;
   /** Admin-only: EDIT_CODE is shorter than the recommended 16 chars. */
   adminCodeWeak?: boolean;
+  restaurant?: RestaurantInfo;
   people: Person[];
   shifts: Shift[];
   /** Leave notes omitted on public reads (no note key). */

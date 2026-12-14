@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { assertGateRateLimit, assertSameOrigin } from "@/lib/access";
 import { sql } from "@/lib/db";
+import { requireRestaurant } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
@@ -11,8 +12,7 @@ export type GatePerson = {
 
 /**
  * Public-ish roster for the login gate: names + ids only.
- * Does not reveal whether a personal login code is set (no has_login_code).
- * Same-origin + per-client rate limit.
+ * Tenant via X-Restaurant-Slug (default fitz).
  */
 export async function GET(request: NextRequest) {
   const originBlock = assertSameOrigin(request);
@@ -21,14 +21,29 @@ export async function GET(request: NextRequest) {
   const rateBlock = await assertGateRateLimit(request);
   if (rateBlock) return rateBlock;
 
+  const tenant = await requireRestaurant(request);
+  if (!tenant.ok) return tenant.response;
+  const restaurant = tenant.restaurant;
+
   const people = await sql<GatePerson>(
     `select id, name
      from people
+     where restaurant_id = $1
      order by name`,
+    [restaurant.id],
   );
+
+  const adminAvailable =
+    Boolean(process.env.EDIT_CODE?.trim()) ||
+    Boolean(restaurant.admin_code_hash);
 
   return NextResponse.json({
     people,
-    adminAvailable: Boolean(process.env.EDIT_CODE?.trim()),
+    adminAvailable,
+    restaurant: {
+      slug: restaurant.slug,
+      name: restaurant.name,
+      plan: restaurant.plan,
+    },
   });
 }

@@ -61,18 +61,25 @@ async function seedSample(db: PGlite): Promise<void> {
   );
   if ((existing.rows[0]?.c ?? 0) > 0) return;
 
+  const rest = await db.query<{ id: number }>(
+    `select id from restaurants where slug = 'fitz' limit 1`,
+  );
+  const restaurantId = rest.rows[0]?.id;
+  if (!restaurantId) return;
+
   // No personal login hashes — local unlock uses EDIT_CODE only.
-  // Do not ship usable demo passwords in seed data.
-  await db.exec(`
-    insert into people (name, color) values
-      ('Samuel', '#2f6f5e'),
-      ('Mária', '#3d5a80'),
-      ('Peter', '#8b5e3c'),
-      ('Jana', '#5c4d7a');
-  `);
+  await db.query(
+    `insert into people (restaurant_id, name, color) values
+      ($1, 'Samuel', '#2f6f5e'),
+      ($1, 'Mária', '#3d5a80'),
+      ($1, 'Peter', '#8b5e3c'),
+      ($1, 'Jana', '#5c4d7a')`,
+    [restaurantId],
+  );
 
   const people = await db.query<{ id: number; name: string }>(
-    "select id, name from people order by id",
+    "select id, name from people where restaurant_id = $1 order by id",
+    [restaurantId],
   );
   const byName = Object.fromEntries(people.rows.map((p) => [p.name, p.id]));
   const today = new Date();
@@ -95,21 +102,23 @@ async function seedSample(db: PGlite): Promise<void> {
 
   for (const [personId, date, start, end] of shifts) {
     await db.query(
-      `insert into shifts (person_id, work_date, start_time, end_time)
-       values ($1, $2, $3, $4)`,
-      [personId, date, start, end],
+      `insert into shifts (restaurant_id, person_id, work_date, start_time, end_time)
+       values ($1, $2, $3, $4, $5)`,
+      [restaurantId, personId, date, start, end],
     );
   }
 
   await db.query(
-    `insert into leave_requests (person_id, start_date, end_date, note, status, leave_type)
-     values ($1, $2, $3, $4, 'pending', 'vacation')`,
-    [byName.Mária, iso(18), iso(20), "Familienangelegenheit"],
+    `insert into leave_requests
+       (restaurant_id, person_id, start_date, end_date, note, status, leave_type)
+     values ($1, $2, $3, $4, $5, 'pending', 'vacation')`,
+    [restaurantId, byName.Mária, iso(18), iso(20), "Familienangelegenheit"],
   );
   await db.query(
-    `insert into leave_requests (person_id, start_date, end_date, note, status, leave_type)
-     values ($1, $2, $3, $4, 'approved', 'free_day')`,
-    [byName.Peter, iso(25), iso(26), "Frei"],
+    `insert into leave_requests
+       (restaurant_id, person_id, start_date, end_date, note, status, leave_type)
+     values ($1, $2, $3, $4, $5, 'approved', 'free_day')`,
+    [restaurantId, byName.Peter, iso(25), iso(26), "Frei"],
   );
 
   const reservations: Array<[string, string, number, string, string]> = [
@@ -121,9 +130,9 @@ async function seedSample(db: PGlite): Promise<void> {
   for (const [date, time, count, name, note] of reservations) {
     await db.query(
       `insert into reservations
-         (reservation_date, reservation_time, guest_count, guest_name, note)
-       values ($1, $2, $3, $4, $5)`,
-      [date, time, count, name, note],
+         (restaurant_id, reservation_date, reservation_time, guest_count, guest_name, note)
+       values ($1, $2, $3, $4, $5, $6)`,
+      [restaurantId, date, time, count, name, note],
     );
   }
 }
