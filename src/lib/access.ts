@@ -7,6 +7,11 @@ import {
 import { NextRequest, NextResponse } from "next/server";
 import { sql } from "@/lib/db";
 import {
+  loadAuthSession,
+  purgeExpiredSessions,
+  readSessionToken,
+} from "@/lib/session";
+import {
   requireRestaurant,
   type Restaurant,
 } from "@/lib/tenant";
@@ -21,9 +26,11 @@ export const MIN_STAFF_CODE_LENGTH = 8;
 /** @deprecated Use MIN_ADMIN_CODE_LENGTH / MIN_STAFF_CODE_LENGTH. */
 export const MIN_CODE_LENGTH = MIN_ADMIN_CODE_LENGTH;
 /** Non-secret build stamp for deploy freshness. */
-export const ACCESS_BUILD = "2026-12-14-multitenant-r2";
+export const ACCESS_BUILD = "2026-12-14-session-r3";
 const SIGNUP_WINDOW_MS = 60 * 60 * 1000;
-const SIGNUP_MAX = 5;
+const SIGNUP_MAX = 3;
+const SIGNUP_GLOBAL_WINDOW_MS = 24 * 60 * 60 * 1000;
+const SIGNUP_GLOBAL_MAX = 25;
 
 const FAIL_WINDOW_MS = 15 * 60 * 1000;
 const FAIL_MAX = 5;
@@ -229,36 +236,26 @@ function signupBucket(request: NextRequest): string {
   return `signup:${clientKey(request)}`;
 }
 
-/**
- * Rate limit self-serve Betrieb creation (per client).
- * Reuses fail_count / window_start_ms on a dedicated bucket.
- */
-export async function assertSignupRateLimit(
-  request: NextRequest,
-): Promise<NextResponse | null> {
-  const now = Date.now();
-  const bucket = signupBucket(request);
+async function bumpWindowCounter(
+  bucket: string,
+  windowMs: number,
+  max: number,
+  now: number,
+): Promise<{ limited: boolean; retryAfter: number }> {
   await ensureBucket(bucket);
   const row = await loadBucket(bucket);
   let count = num(row.fail_count);
   let windowStart = num(row.window_start_ms);
 
-  if (windowStart === 0 || now - windowStart > SIGNUP_WINDOW_MS) {
+  if (windowStart === 0 || now - windowStart > windowMs) {
     count = 0;
     windowStart = now;
   }
-  if (count >= SIGNUP_MAX) {
-    const retryAfter = Math.max(
-      1,
-      Math.ceil((windowStart + SIGNUP_WINDOW_MS - now) / 1000),
-    );
-    return NextResponse.json(
-      { error: "Zu viele neue Betriebe. Bitte später erneut versuchen." },
-      {
-        status: 429,
-        headers: { "Retry-After": String(retryAfter) },
-      },
-    );
+  if (count >= max) {
+    return {
+      limited: true,
+      retryAfter: Math.max(1, Math.ceil((windowStart + windowMs - now) / 1000)),
+    };
   }
   count += 1;
   await sql(
@@ -269,6 +266,47 @@ export async function assertSignupRateLimit(
      where bucket = $1`,
     [bucket, count, windowStart],
   );
+  return { limited: false, retryAfter: 0 };
+}
+
+/**
+ * Rate limit self-serve Betrieb creation (per client + global daily cap).
+ */
+export async function assertSignupRateLimit(
+  request: NextRequest,
+): Promise<NextResponse | null> {
+  const now = Date.now();
+  const global = await bumpWindowCounter(
+    "signup:global",
+    SIGNUP_GLOBAL_WINDOW_MS,
+    SIGNUP_GLOBAL_MAX,
+    now,
+  );
+  if (global.limited) {
+    return NextResponse.json(
+      { error: "Heute keine weiteren Betriebe möglich. Bitte morgen erneut." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(global.retryAfter) },
+      },
+    );
+  }
+
+  const local = await bumpWindowCounter(
+    signupBucket(request),
+    SIGNUP_WINDOW_MS,
+    SIGNUP_MAX,
+    now,
+  );
+  if (local.limited) {
+    return NextResponse.json(
+      { error: "Zu viele neue Betriebe. Bitte später erneut versuchen." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(local.retryAfter) },
+      },
+    );
+  }
   return null;
 }
 
@@ -546,7 +584,12 @@ export function adminCodeIsWeak(restaurant?: Restaurant): boolean {
 
 async function authenticate(
   request: NextRequest,
-  opts: { mutate: boolean; missingCodeError: string },
+  opts: {
+    mutate: boolean;
+    missingCodeError: string;
+    /** When true, only accept X-Edit-Code (login), not an existing cookie. */
+    codeOnly?: boolean;
+  },
 ): Promise<AuthOk | AuthFail> {
   const originBlock = assertSameOrigin(request);
   if (originBlock) return { ok: false, response: originBlock };
@@ -561,6 +604,32 @@ async function authenticate(
   const lockedUntil = await lockedUntilMs(aBucket, now);
   if (lockedUntil) {
     return { ok: false, response: lockedResponse(lockedUntil, now) };
+  }
+
+  // Preferred path: opaque httpOnly session cookie (no raw code on the client).
+  if (!opts.codeOnly) {
+    const cookieToken = readSessionToken(request);
+    if (cookieToken) {
+      const cookieSession = await loadAuthSession(cookieToken, restaurant.id);
+      if (cookieSession) {
+        if (opts.mutate) {
+          const mBucket = mutateBucket(request);
+          if (!(await recordMutation(mBucket, now))) {
+            return {
+              ok: false,
+              response: NextResponse.json(
+                { error: "Zu viele Änderungen. Bitte kurz warten." },
+                {
+                  status: 429,
+                  headers: { "Retry-After": "60" },
+                },
+              ),
+            };
+          }
+        }
+        return { ok: true, session: cookieSession, restaurant };
+      }
+    }
   }
 
   const expected = configuredEditCode();
@@ -626,6 +695,7 @@ async function authenticate(
   }
 
   await clearAuthFailures(aBucket);
+  void purgeExpiredSessions();
 
   if (opts.mutate) {
     const mBucket = mutateBucket(request);
@@ -652,13 +722,12 @@ export async function requireAccess(
 ): Promise<AuthOk | AuthFail> {
   return authenticate(request, {
     mutate: false,
-    missingCodeError: "Code erforderlich (Header X-Edit-Code).",
+    missingCodeError: "Sitzung abgelaufen — bitte erneut anmelden.",
   });
 }
 
 /**
- * Login gate check — same auth as reads, no mutation throttle
- * (so retries don't burn the write budget).
+ * Login gate check — code header only (issues a session cookie afterward).
  */
 export async function requireUnlock(
   request: NextRequest,
@@ -666,6 +735,7 @@ export async function requireUnlock(
   return authenticate(request, {
     mutate: false,
     missingCodeError: "Code ungültig.",
+    codeOnly: true,
   });
 }
 

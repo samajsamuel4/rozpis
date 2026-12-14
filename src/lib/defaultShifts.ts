@@ -40,12 +40,14 @@ export async function ensureDefaultShiftsForMonth(
   month: number,
   restaurantId: number,
   hoursCfg: WeekOpeningHours = DEFAULT_OPENING_HOURS,
+  opts: { maxInserts?: number } = {},
 ): Promise<void> {
+  const maxInserts = Math.min(Math.max(opts.maxInserts ?? 20, 1), 40);
   const key = `${restaurantId}:${year}-${month}`;
   const g = globalThis as GlobalEnsure;
   g.__rozpisEnsuredMonths ??= new Map();
   const last = g.__rozpisEnsuredMonths.get(key) ?? 0;
-  if (Date.now() - last < 3 * 60_000) return;
+  if (Date.now() - last < 10 * 60_000) return;
 
   const { start, end } = monthBounds(year, month);
   const people = await sql<{ id: number }>(
@@ -106,7 +108,7 @@ export async function ensureDefaultShiftsForMonth(
     }
   }
 
-  const batch = missing.slice(0, 80);
+  const batch = missing.slice(0, maxInserts);
   for (const row of batch) {
     await sql(
       `insert into shifts (restaurant_id, person_id, work_date, start_time, end_time, note)
@@ -116,7 +118,7 @@ export async function ensureDefaultShiftsForMonth(
     );
   }
 
-  if (missing.length <= 80) {
+  if (missing.length <= maxInserts) {
     g.__rozpisEnsuredMonths.set(key, Date.now());
   }
 }

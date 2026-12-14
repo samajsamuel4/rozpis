@@ -33,11 +33,24 @@ export async function POST(request: NextRequest) {
   const rateBlock = await assertSignupRateLimit(request);
   if (rateBlock) return rateBlock;
 
-  let body: { name?: string; slug?: string; adminCode?: string } = {};
+  let body: {
+    name?: string;
+    slug?: string;
+    adminCode?: string;
+    website?: string;
+  } = {};
   try {
     body = (await request.json()) as typeof body;
   } catch {
     return NextResponse.json({ error: "Ungültige Anfrage" }, { status: 400 });
+  }
+
+  // Honeypot: bots fill hidden fields; real forms leave it empty.
+  if (body.website && body.website.trim() !== "") {
+    return NextResponse.json(
+      { error: "Anfrage abgelehnt." },
+      { status: 400 },
+    );
   }
 
   const name = body.name?.trim() ?? "";

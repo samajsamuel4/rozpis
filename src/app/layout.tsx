@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, Manrope } from "next/font/google";
+import { headers } from "next/headers";
 import "./globals.css";
 
 const bricolage = Bricolage_Grotesque({
@@ -28,13 +29,14 @@ export const viewport: Viewport = {
   themeColor: "#0c0a09",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
-    <html lang="de-AT">
+    <html lang="de-AT" nonce={nonce}>
       <body className={`${bricolage.variable} ${manrope.variable} antialiased`}>
         {children}
       </body>

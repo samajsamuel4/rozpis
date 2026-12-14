@@ -29,10 +29,8 @@ type InvRow = {
 };
 
 export default function GastroPack({
-  editCode,
   restaurantSlug,
 }: {
-  editCode: string;
   restaurantSlug: string;
 }) {
   const [tab, setTab] = useState<Tab>("costs");
@@ -50,21 +48,22 @@ export default function GastroPack({
   const [invQty, setInvQty] = useState("1");
 
   const headers = useCallback((): HeadersInit => {
-    const h: HeadersInit = {
+    return {
       "content-type": "application/json",
       "x-restaurant-slug": restaurantSlug,
     };
-    if (editCode.trim()) h["x-edit-code"] = editCode.trim();
-    return h;
-  }, [editCode, restaurantSlug]);
+  }, [restaurantSlug]);
 
   const load = useCallback(async () => {
     setError(null);
     try {
       const [c, p, i] = await Promise.all([
-        fetch("/api/gastro/costs", { headers: headers(), cache: "no-store" }),
-        fetch("/api/gastro/prep", { headers: headers(), cache: "no-store" }),
+        fetch("/api/gastro/costs", {
+        credentials: "same-origin", headers: headers(), cache: "no-store" }),
+        fetch("/api/gastro/prep", {
+        credentials: "same-origin", headers: headers(), cache: "no-store" }),
         fetch("/api/gastro/inventory", {
+        credentials: "same-origin",
           headers: headers(),
           cache: "no-store",
         }),
@@ -92,6 +91,7 @@ export default function GastroPack({
     setBusy(true);
     try {
       const res = await fetch("/api/gastro/costs", {
+        credentials: "same-origin",
         method: "POST",
         headers: headers(),
         body: JSON.stringify({
@@ -118,6 +118,7 @@ export default function GastroPack({
     setBusy(true);
     try {
       const res = await fetch("/api/gastro/prep", {
+        credentials: "same-origin",
         method: "POST",
         headers: headers(),
         body: JSON.stringify({ title: prepTitle.trim() }),
@@ -134,6 +135,7 @@ export default function GastroPack({
 
   async function togglePrep(row: PrepRow) {
     await fetch("/api/gastro/prep", {
+        credentials: "same-origin",
       method: "PATCH",
       headers: headers(),
       body: JSON.stringify({ id: row.id, done: !row.done }),
@@ -146,6 +148,7 @@ export default function GastroPack({
     setBusy(true);
     try {
       const res = await fetch("/api/gastro/inventory", {
+        credentials: "same-origin",
         method: "POST",
         headers: headers(),
         body: JSON.stringify({

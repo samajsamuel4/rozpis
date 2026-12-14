@@ -50,12 +50,17 @@ export async function GET(request: NextRequest) {
     ? peopleRaw
     : peopleRaw.map((p) => ({ ...p, has_login_code: undefined }));
 
-  await ensureDefaultShiftsForMonth(
-    year,
-    month,
-    restaurant.id,
-    restaurant.opening_hours,
-  );
+  // Seed missing default shifts only for admins, in small batches,
+  // so anonymous/authenticated reads cannot trigger heavy writes.
+  if (admin) {
+    await ensureDefaultShiftsForMonth(
+      year,
+      month,
+      restaurant.id,
+      restaurant.opening_hours,
+      { maxInserts: 20 },
+    );
+  }
 
   const shifts = await sql<Shift>(
     `select s.id, s.person_id, s.work_date::text as work_date,

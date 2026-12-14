@@ -1,13 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUnlock } from "@/lib/access";
 import { sql } from "@/lib/db";
+import {
+  attachSessionCookie,
+  createAuthSession,
+} from "@/lib/session";
 
 export const dynamic = "force-dynamic";
 
 /**
- * Unlock with personal code for a selected person, or admin code
- * under any selected name (admin is never listed on the gate).
- * Body: { personId?: number }.
+ * Unlock with personal or admin code.
+ * Staff: code alone identifies the person (no public name roster).
+ * Admin: optional personId only remembers “acting as” on the client.
+ * Sets an httpOnly session cookie — the raw code is not kept client-side.
  */
 export async function POST(request: NextRequest) {
   const auth = await requireUnlock(request);
@@ -26,26 +31,26 @@ export async function POST(request: NextRequest) {
       : null;
 
   if (auth.session.role === "admin") {
-    return NextResponse.json({
+    const token = await createAuthSession({
+      restaurantId: auth.restaurant.id,
+      session: { role: "admin" },
+    });
+    const response = NextResponse.json({
       ok: true,
       role: "admin" as const,
       personId: null,
       personName: null,
+      actingAsPersonId: personId,
       restaurant: {
         slug: auth.restaurant.slug,
         name: auth.restaurant.name,
       },
     });
+    attachSessionCookie(response, token);
+    return response;
   }
 
-  if (personId == null) {
-    return NextResponse.json(
-      { error: "Bitte zuerst einen Namen wählen." },
-      { status: 400 },
-    );
-  }
-
-  if (auth.session.personId !== personId) {
+  if (personId != null && auth.session.personId !== personId) {
     return NextResponse.json(
       { error: "Code gehört nicht zu dieser Person." },
       { status: 401 },
@@ -57,7 +62,7 @@ export async function POST(request: NextRequest) {
      where id = $1
        and restaurant_id = $2
        and login_code_hash is not null`,
-    [personId, auth.restaurant.id],
+    [auth.session.personId, auth.restaurant.id],
   );
   if (!rows[0]) {
     return NextResponse.json(
@@ -66,7 +71,15 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  return NextResponse.json({
+  const token = await createAuthSession({
+    restaurantId: auth.restaurant.id,
+    session: {
+      role: "staff",
+      personId: rows[0].id,
+      personName: rows[0].name,
+    },
+  });
+  const response = NextResponse.json({
     ok: true,
     role: "staff" as const,
     personId: rows[0].id,
@@ -76,4 +89,6 @@ export async function POST(request: NextRequest) {
       name: auth.restaurant.name,
     },
   });
+  attachSessionCookie(response, token);
+  return response;
 }

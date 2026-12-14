@@ -10,7 +10,6 @@ import {
 
 type Props = {
   open: boolean;
-  editCode: string;
   restaurantSlug: string;
   onClose: () => void;
   onError: (message: string | null) => void;
@@ -18,7 +17,6 @@ type Props = {
 
 export default function ShoppingList({
   open,
-  editCode,
   restaurantSlug,
   onClose,
   onError,
@@ -35,18 +33,17 @@ export default function ShoppingList({
   const headers = useCallback((): HeadersInit => {
     return {
       "content-type": "application/json",
-      "x-edit-code": editCode,
       "x-restaurant-slug": restaurantSlug,
     };
-  }, [editCode, restaurantSlug]);
+  }, [restaurantSlug]);
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
       const res = await fetch("/api/shopping", {
+        credentials: "same-origin",
         cache: "no-store",
         headers: {
-          "x-edit-code": editCode,
           "x-restaurant-slug": restaurantSlug,
         },
       });
@@ -64,7 +61,7 @@ export default function ShoppingList({
     } finally {
       setLoading(false);
     }
-  }, [editCode, restaurantSlug, onError, headers]);
+  }, [restaurantSlug, onError, headers]);
 
   useEffect(() => {
     if (!open) return;
@@ -93,6 +90,7 @@ export default function ShoppingList({
     setBusyId(item.id);
     try {
       const res = await fetch("/api/shopping", {
+        credentials: "same-origin",
         method: "PATCH",
         headers: headers(),
         body: JSON.stringify({ id: item.id, done: next }),
@@ -125,6 +123,7 @@ export default function ShoppingList({
     setBusyId(-1);
     try {
       const res = await fetch("/api/shopping", {
+        credentials: "same-origin",
         method: "POST",
         headers: headers(),
         body: JSON.stringify({ category, label }),
@@ -153,6 +152,7 @@ export default function ShoppingList({
       await Promise.all(
         selected.map(async (item) => {
           const res = await fetch("/api/shopping", {
+        credentials: "same-origin",
             method: "PATCH",
             headers: headers(),
             body: JSON.stringify({ id: item.id, done: false }),

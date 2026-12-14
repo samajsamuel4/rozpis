@@ -48,19 +48,10 @@ function storageKeys(slug: string) {
   return {
     who: `rozpis:${s}:who-am-i`,
     filter: `rozpis:${s}:person-filter`,
-    edit: `rozpis:${s}:edit-code`,
-    gate: `rozpis:${s}:gate-choice`,
   };
 }
 
 type EnterPhase = "idle" | "zoom-in" | "zoom-out" | "done";
-
-type GatePerson = {
-  id: number;
-  name: string;
-};
-
-type GateChoice = { personId: number } | null;
 
 type Modal =
   | { type: "day"; date: string }
@@ -112,16 +103,12 @@ export default function RozpisApp({
   const [clock, setClock] = useState(() => new Date());
   const [modal, setModal] = useState<Modal>(null);
   const [busy, setBusy] = useState(false);
-  const [editCode, setEditCode] = useState("");
   const [editDraft, setEditDraft] = useState("");
   const [unlocked, setUnlocked] = useState(false);
   const [auth, setAuth] = useState<AuthInfo | null>(null);
   const [booting, setBooting] = useState(true);
   const [gateBusy, setGateBusy] = useState(false);
   const [gateError, setGateError] = useState<string | null>(null);
-  const [gatePeople, setGatePeople] = useState<GatePerson[]>([]);
-  const [gateChoice, setGateChoice] = useState<GateChoice>(null);
-  const [gatePickerOpen, setGatePickerOpen] = useState(false);
   const [enterPhase, setEnterPhase] = useState<EnterPhase>("idle");
   const [tetrisOpen, setTetrisOpen] = useState(false);
   const [gateRestaurantName, setGateRestaurantName] = useState<string | null>(
@@ -138,21 +125,22 @@ export default function RozpisApp({
       "x-restaurant-slug": slug,
     };
     if (json) headers["content-type"] = "application/json";
-    const token = (code ?? editCode).trim();
+    // Raw unlock code is only sent once at login; afterward the httpOnly cookie auth's.
+    const token = (code ?? "").trim();
     if (token) headers["x-edit-code"] = token;
     return headers;
   }
 
   // Phone: lock page scroll while any sheet/picker is open — only the sheet scrolls.
   useEffect(() => {
-    const open = modal != null || gatePickerOpen || tetrisOpen;
+    const open = modal != null || tetrisOpen;
     document.documentElement.classList.toggle("modal-open", open);
     document.body.classList.toggle("modal-open", open);
     return () => {
       document.documentElement.classList.remove("modal-open");
       document.body.classList.remove("modal-open");
     };
-  }, [modal, gatePickerOpen, tetrisOpen]);
+  }, [modal, tetrisOpen]);
 
   function clearLogoPress() {
     if (logoPressRef.current != null) {
@@ -169,22 +157,21 @@ export default function RozpisApp({
     }, 650);
   }
 
-  const load = useCallback(async (y: number, m: number, code?: string) => {
+  const load = useCallback(async (y: number, m: number) => {
     setLoading(true);
     setError(null);
     try {
       const res = await fetch(`/api/state?year=${y}&month=${m}`, {
         cache: "no-store",
-        headers: apiHeaders(code),
+        credentials: "same-origin",
+        headers: apiHeaders(),
       });
       if (!res.ok) {
         const j = (await res.json().catch(() => null)) as {
           error?: string;
         } | null;
         if (res.status === 401) {
-          sessionStorage.removeItem(keys.edit);
           setUnlocked(false);
-          setEditCode("");
           setEditDraft("");
           setAuth(null);
           setState(null);
@@ -192,21 +179,22 @@ export default function RozpisApp({
         throw new Error(
           j?.error ||
             (res.status === 429
-              ? "Zu viele falsche Codes. Bitte später erneut versuchen."
+              ? "Zu viele Anfragen. Bitte später erneut versuchen."
               : res.status === 401
-                ? "Code erforderlich"
+                ? "Sitzung abgelaufen"
                 : "Dienstplan konnte nicht geladen werden"),
         );
       }
       const data = (await res.json()) as AppState;
       setState(data);
       if (data.auth) setAuth(data.auth);
+      setUnlocked(true);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Ladefehler");
     } finally {
       setLoading(false);
     }
-  }, [editCode]);
+  }, [slug]);
 
   useEffect(() => {
     if (!unlocked) return;
@@ -214,11 +202,7 @@ export default function RozpisApp({
   }, [year, month, load, unlocked]);
 
   const enterWithCode = useCallback(
-    async (
-      code: string,
-      choice: GateChoice,
-      fromSession = false,
-    ) => {
+    async (code: string) => {
       const trimmed = code.trim();
       if (!trimmed) {
         setGateError("Bitte Code eingeben");
@@ -230,18 +214,14 @@ export default function RozpisApp({
         setBooting(false);
         return false;
       }
-      if (!choice?.personId) {
-        setGateError("Bitte zuerst einen Namen wählen");
-        setBooting(false);
-        return false;
-      }
       setGateBusy(true);
       setGateError(null);
       try {
         const res = await fetch("/api/unlock", {
           method: "POST",
+          credentials: "same-origin",
           headers: apiHeaders(trimmed, true),
-          body: JSON.stringify({ personId: choice.personId }),
+          body: JSON.stringify({}),
         });
         const j = (await res.json().catch(() => null)) as {
           error?: string;
@@ -257,12 +237,7 @@ export default function RozpisApp({
                 "Zu viele falsche Codes. Bitte später erneut versuchen.",
             );
           }
-          throw new Error(
-            j?.error ||
-              (fromSession
-                ? "Sitzung abgelaufen — erneut anmelden."
-                : "Code ungültig"),
-          );
+          throw new Error(j?.error || "Code ungültig");
         }
         const nextAuth: AuthInfo =
           j?.role === "admin"
@@ -273,35 +248,20 @@ export default function RozpisApp({
                 personName: j?.personName ?? "",
               };
         setAuth(nextAuth);
-        setGateChoice(choice);
         if (nextAuth.role === "staff") {
           setWhoId(nextAuth.personId);
           setFilterPersonId(nextAuth.personId);
           localStorage.setItem(keys.who, String(nextAuth.personId));
           localStorage.setItem(keys.filter, String(nextAuth.personId));
-        } else if (choice.personId) {
-          // Admin via EDIT_CODE — still remember who was selected on the gate.
-          setWhoId(choice.personId);
-          localStorage.setItem(keys.who, String(choice.personId));
         }
-        setEditCode(trimmed);
-        setEditDraft(trimmed);
-        sessionStorage.setItem(keys.edit, trimmed);
-        sessionStorage.setItem(keys.gate, JSON.stringify(choice));
+        setEditDraft("");
         setUnlocked(true);
         setGateError(null);
-        setGatePickerOpen(false);
-        setEnterPhase(fromSession ? "done" : "zoom-in");
-        // Pass code explicitly so the first load never races an empty header.
-        void load(year, month, trimmed);
+        setEnterPhase("zoom-in");
+        void load(year, month);
         return true;
       } catch (e) {
-        if (fromSession) {
-          sessionStorage.removeItem(keys.edit);
-          sessionStorage.removeItem(keys.gate);
-        }
         setUnlocked(false);
-        setEditCode("");
         setAuth(null);
         setEnterPhase("idle");
         setGateError(e instanceof Error ? e.message : "Code ungültig");
@@ -311,7 +271,7 @@ export default function RozpisApp({
         setBooting(false);
       }
     },
-    [load, year, month],
+    [load, year, month, keys.who, keys.filter, slug],
   );
 
   useEffect(() => {
@@ -325,9 +285,6 @@ export default function RozpisApp({
     const t = window.setTimeout(() => setEnterPhase("done"), 900);
     return () => window.clearTimeout(t);
   }, [enterPhase]);
-
-  const enterWithCodeRef = useRef(enterWithCode);
-  enterWithCodeRef.current = enterWithCode;
 
   useEffect(() => {
     const raw = localStorage.getItem(keys.who);
@@ -345,58 +302,55 @@ export default function RozpisApp({
       try {
         const res = await fetch("/api/gate", {
           cache: "no-store",
+          credentials: "same-origin",
           headers: { "x-restaurant-slug": slug },
         });
         if (res.ok) {
           const data = (await res.json()) as {
-            people?: GatePerson[];
             restaurant?: { name?: string };
           };
-          if (!cancelled) {
-            setGatePeople(data.people ?? []);
-            if (data.restaurant?.name) {
-              setGateRestaurantName(data.restaurant.name);
-            }
+          if (!cancelled && data.restaurant?.name) {
+            setGateRestaurantName(data.restaurant.name);
           }
         }
       } catch {
-        /* gate list is optional for admin-only first login */
+        /* restaurant name is optional on the gate */
       }
 
       if (cancelled) return;
-      const savedChoiceRaw = sessionStorage.getItem(keys.gate) ?? "";
-      let choice: GateChoice = null;
-      if (savedChoiceRaw) {
-        try {
-          const parsed = JSON.parse(savedChoiceRaw) as
-            | GateChoice
-            | { kind?: string; personId?: number };
-          if (parsed && typeof parsed === "object" && "personId" in parsed) {
-            const id = Number(
-              (parsed as { personId?: number }).personId ??
-                (parsed as { kind?: string; personId?: number }).personId,
-            );
-            if (Number.isFinite(id)) {
-              choice = { personId: id };
-              setGateChoice(choice);
-            }
-          }
-        } catch {
-          /* ignore */
+
+      // Resume via httpOnly cookie — never restore the raw unlock code.
+      try {
+        const nowDate = new Date();
+        const res = await fetch(
+          `/api/state?year=${nowDate.getFullYear()}&month=${nowDate.getMonth()}`,
+          {
+            cache: "no-store",
+            credentials: "same-origin",
+            headers: { "x-restaurant-slug": slug },
+          },
+        );
+        if (cancelled) return;
+        if (res.ok) {
+          const data = (await res.json()) as AppState;
+          setState(data);
+          if (data.auth) setAuth(data.auth);
+          setUnlocked(true);
+          setEnterPhase("done");
+          setBooting(false);
+          return;
         }
+      } catch {
+        /* fall through to locked gate */
       }
-      const saved = sessionStorage.getItem(keys.edit) ?? "";
-      if (saved && choice) {
-        void enterWithCodeRef.current(saved, choice, true);
-      } else {
-        setBooting(false);
-      }
+
+      if (!cancelled) setBooting(false);
     })();
 
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [slug, keys.who, keys.filter]);
 
   useEffect(() => {
     if (!state?.people.length) return;
@@ -442,18 +396,20 @@ export default function RozpisApp({
 
   function lockEditing() {
     setUnlocked(false);
-    setEditCode("");
     setEditDraft("");
     setAuth(null);
     setState(null);
-    sessionStorage.removeItem(keys.edit);
-    sessionStorage.removeItem(keys.gate);
     setGateError(null);
     setEnterPhase("idle");
+    void fetch("/api/logout", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: apiHeaders(undefined, true),
+    });
   }
 
   async function requireUnlock(): Promise<boolean> {
-    if (unlocked && editCode) return true;
+    if (unlocked) return true;
     setError("Bitte erneut anmelden");
     return false;
   }
@@ -568,6 +524,7 @@ export default function RozpisApp({
     try {
       const res = await fetch("/api/shifts", {
         method: "POST",
+        credentials: "same-origin",
         headers: mutateHeaders(),
         body: JSON.stringify(input),
       });
@@ -612,6 +569,7 @@ export default function RozpisApp({
     try {
       const res = await fetch("/api/leave", {
         method: "POST",
+        credentials: "same-origin",
         headers: mutateHeaders(),
         body: JSON.stringify(input),
       });
@@ -635,6 +593,7 @@ export default function RozpisApp({
     try {
       const res = await fetch("/api/leave", {
         method: "PATCH",
+        credentials: "same-origin",
         headers: mutateHeaders(),
         body: JSON.stringify({ id, status }),
       });
@@ -659,6 +618,7 @@ export default function RozpisApp({
     try {
       const res = await fetch("/api/people", {
         method: "POST",
+        credentials: "same-origin",
         headers: mutateHeaders(),
         body: JSON.stringify({
           name,
@@ -700,6 +660,7 @@ export default function RozpisApp({
       }
       const res = await fetch("/api/people", {
         method: "PATCH",
+        credentials: "same-origin",
         headers: mutateHeaders(),
         body: JSON.stringify(body),
       });
@@ -725,6 +686,7 @@ export default function RozpisApp({
     try {
       const res = await fetch("/api/reservations", {
         method: "POST",
+        credentials: "same-origin",
         headers: mutateHeaders(),
         body: JSON.stringify(input),
       });
@@ -804,9 +766,6 @@ export default function RozpisApp({
   }
 
   if (!unlocked) {
-    const selectedPerson = gateChoice
-      ? gatePeople.find((p) => p.id === gateChoice.personId) ?? null
-      : null;
     return (
       <div className="gate-shell">
         <div className="gate-panel gate-panel-center">
@@ -814,35 +773,15 @@ export default function RozpisApp({
             {brandName}
           </h1>
           <p className="gate-prompt mt-4">
-            Namen wählen, dann Code eingeben.
+            Team- oder Admin-Code eingeben.
           </p>
           <form
             className="mt-6 flex w-full max-w-[20rem] flex-col gap-3"
             onSubmit={(e) => {
               e.preventDefault();
-              void enterWithCode(editDraft, gateChoice);
+              void enterWithCode(editDraft);
             }}
           >
-            <label className="block text-left text-sm font-semibold text-[var(--ink-soft)]">
-              Name
-              <button
-                type="button"
-                className="field gate-name-field mt-1 flex min-h-[52px] w-full items-center justify-between px-4 text-left text-lg tracking-normal"
-                onClick={() => setGatePickerOpen(true)}
-                disabled={gateBusy}
-              >
-                <span
-                  className={
-                    selectedPerson ? "text-[var(--ink)]" : "text-[var(--ink-muted)]"
-                  }
-                >
-                  {selectedPerson?.name ?? "Tippen zum Auswählen…"}
-                </span>
-                <span aria-hidden className="text-[var(--gold)]">
-                  ▾
-                </span>
-              </button>
-            </label>
             <label className="block text-left text-sm font-semibold text-[var(--ink-soft)]">
               Code
               <input
@@ -855,7 +794,8 @@ export default function RozpisApp({
                 placeholder="········"
                 value={editDraft}
                 onChange={(e) => setEditDraft(e.target.value)}
-                disabled={gateBusy || !gateChoice}
+                disabled={gateBusy}
+                autoFocus
               />
             </label>
             {gateError ? (
@@ -866,64 +806,12 @@ export default function RozpisApp({
             <button
               type="submit"
               className="btn btn-primary min-h-[52px] text-base"
-              disabled={gateBusy || !gateChoice || !editDraft.trim()}
+              disabled={gateBusy || !editDraft.trim()}
             >
               {gateBusy ? "Prüfen…" : "Öffnen"}
             </button>
           </form>
         </div>
-
-        {gatePickerOpen ? (
-          <div
-            className="gate-picker-backdrop"
-            onClick={() => setGatePickerOpen(false)}
-            role="presentation"
-          >
-            <div
-              className="gate-picker-sheet"
-              onClick={(e) => e.stopPropagation()}
-              role="dialog"
-              aria-modal="true"
-              aria-label="Namen wählen"
-            >
-              <div className="mb-3 flex items-center justify-between gap-2">
-                <h2 className="section-title text-xl">Wer bist du?</h2>
-                <button
-                  type="button"
-                  className="btn btn-ghost px-3"
-                  onClick={() => setGatePickerOpen(false)}
-                >
-                  ✕
-                </button>
-              </div>
-              <ul className="gate-picker-list">
-                {gatePeople.length === 0 ? (
-                  <li className="text-sm text-[var(--ink-muted)]">
-                    Noch keine Kollegen — Admin legt sie unter Team an.
-                  </li>
-                ) : (
-                  gatePeople.map((p) => (
-                    <li key={p.id}>
-                      <button
-                        type="button"
-                        className={`gate-picker-item${
-                          gateChoice?.personId === p.id ? " is-active" : ""
-                        }`}
-                        onClick={() => {
-                          setGateChoice({ personId: p.id });
-                          setGatePickerOpen(false);
-                          setGateError(null);
-                        }}
-                      >
-                        <span>{p.name}</span>
-                      </button>
-                    </li>
-                  ))
-                )}
-              </ul>
-            </div>
-          </div>
-        ) : null}
       </div>
     );
   }
@@ -1397,7 +1285,6 @@ export default function RozpisApp({
         <ModalPortal>
           <ShoppingList
             open
-            editCode={editCode}
             restaurantSlug={slug}
             onClose={() => setModal(null)}
             onError={setError}
@@ -1433,7 +1320,7 @@ export default function RozpisApp({
                   ✕
                 </button>
               </div>
-              <GastroPack editCode={editCode} restaurantSlug={slug} />
+              <GastroPack restaurantSlug={slug} />
             </div>
           </div>
         </ModalPortal>

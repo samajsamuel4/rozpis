@@ -16,7 +16,8 @@ Früher: intern **FitzTeam** für Restaurant Fitz (`/t/fitz`).
 ## Access
 
 - **Staff:** persönlicher Login-Code (Admin setzt ihn unter Team)
-- **Admin:** `EDIT_CODE` App-Secret (plattformweit) **oder** Admin-Code des Betriebs
+- **Admin / Team:** Code nur beim Login; danach httpOnly Session-Cookie (kein Code in sessionStorage)
+- **Admin-Code:** beim Signup gesetzt. Legacy: `EDIT_CODE` nur wenn der Betrieb noch keinen eigenen Admin-Hash hat (z. B. Demo Fitz)
 - API: Header `X-Edit-Code` + `X-Restaurant-Slug`
 
 ## Local

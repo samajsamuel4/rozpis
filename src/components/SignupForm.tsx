@@ -9,6 +9,7 @@ export default function SignupForm() {
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
   const [adminCode, setAdminCode] = useState("");
+  const [website, setWebsite] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -19,11 +20,13 @@ export default function SignupForm() {
     try {
       const res = await fetch("/api/restaurants", {
         method: "POST",
+        credentials: "same-origin",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
           name,
           slug: slug || undefined,
           adminCode,
+          website,
         }),
       });
       const data = (await res.json().catch(() => null)) as {
@@ -58,6 +61,15 @@ export default function SignupForm() {
         </p>
 
         <form onSubmit={onSubmit} className="mt-8 space-y-4">
+          <label className="sr-only" aria-hidden="true">
+            Website
+            <input
+              tabIndex={-1}
+              autoComplete="off"
+              value={website}
+              onChange={(e) => setWebsite(e.target.value)}
+            />
+          </label>
           <label className="block space-y-1.5 text-sm">
             <span>Name der Betriebsstätte</span>
             <input
