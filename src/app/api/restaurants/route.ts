@@ -76,11 +76,10 @@ export async function POST(request: NextRequest) {
   }
 
   const adminCode = body.adminCode?.trim() ?? "";
-  const signupMinAdmin = Math.max(MIN_ADMIN_CODE_LENGTH, 12);
-  if (adminCode.length < signupMinAdmin) {
+  if (adminCode.length < MIN_ADMIN_CODE_LENGTH) {
     return NextResponse.json(
       {
-        error: `Admin-Code muss mindestens ${signupMinAdmin} Zeichen haben.`,
+        error: `Admin-Code muss mindestens ${MIN_ADMIN_CODE_LENGTH} Zeichen haben.`,
       },
       { status: 400 },
     );

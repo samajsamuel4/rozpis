@@ -16,21 +16,21 @@ Früher: intern **FitzTeam** für Restaurant Fitz (`/t/fitz`).
 ## Access
 
 - **Staff:** persönlicher Login-Code (Admin setzt ihn unter Team)
-- **Admin:** Admin-Code des Betriebs (beim Signup gesetzt)
+- **Admin:** Admin-Code des Betriebs (beim Signup, min. 12 Zeichen)
 - Nach Login: httpOnly Session-Cookie (Code bleibt nicht im Browser)
-- Demo Fitz: Admin-Code `fitz-demo-admin`
+- Demo Fitz: Admin kommt aus App-Secret `EDIT_CODE` (nie im Frontend)
 - API Login: Header `X-Edit-Code` + `X-Restaurant-Slug` (danach Cookie)
 
 ## Local
 
 ```bash
-env -u DATABASE_URL npm run dev
+env -u DATABASE_URL EDIT_CODE=your-local-admin-code npm run dev
 ```
 
 Dann:
 
 - Landing: http://127.0.0.1:3000/
-- Demo Fitz: http://127.0.0.1:3000/t/fitz → Code `fitz-demo-admin`
+- Demo Fitz: http://127.0.0.1:3000/t/fitz → unlock with the same `EDIT_CODE`
 - Signup: http://127.0.0.1:3000/signup
 
 Sample mode (PGlite) ohne `DATABASE_URL`.

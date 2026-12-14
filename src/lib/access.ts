@@ -17,16 +17,15 @@ import {
 } from "@/lib/tenant";
 
 /**
- * Min length for admin EDIT_CODE (existing deploys may use 8+).
- * Prefer 16+ — UI warns when shorter.
+ * Min length for admin codes (signup + login). Prefer 16+.
  */
-export const MIN_ADMIN_CODE_LENGTH = 8;
+export const MIN_ADMIN_CODE_LENGTH = 12;
 /** Min length for new personal staff login codes. */
 export const MIN_STAFF_CODE_LENGTH = 8;
 /** @deprecated Use MIN_ADMIN_CODE_LENGTH / MIN_STAFF_CODE_LENGTH. */
 export const MIN_CODE_LENGTH = MIN_ADMIN_CODE_LENGTH;
 /** Non-secret build stamp for deploy freshness. */
-export const ACCESS_BUILD = "2026-12-14-harden-r4";
+export const ACCESS_BUILD = "2026-12-14-harden-r5";
 const SIGNUP_WINDOW_MS = 60 * 60 * 1000;
 const SIGNUP_MAX = 2;
 const SIGNUP_GLOBAL_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -519,19 +518,17 @@ async function resolveCode(
     [restaurant.id],
   );
 
-  let matched: { id: number; name: string; stored: string } | null = null;
+  // Stop at the first match so failed logins do not always pay N scrypts
+  // beyond the rate-limit window (still bounded by FAIL_MAX lockouts).
   for (const row of rows) {
     if (verifyLoginCode(provided, row.login_code_hash)) {
-      matched = { id: row.id, name: row.name, stored: row.login_code_hash };
+      await upgradeLoginHashIfNeeded(row.id, provided, row.login_code_hash);
+      return {
+        role: "staff",
+        personId: row.id,
+        personName: row.name,
+      };
     }
-  }
-  if (matched) {
-    await upgradeLoginHashIfNeeded(matched.id, provided, matched.stored);
-    return {
-      role: "staff",
-      personId: matched.id,
-      personName: matched.name,
-    };
   }
   return null;
 }
@@ -627,7 +624,8 @@ async function authenticate(
   }
 
   const provided = request.headers.get("x-edit-code")?.trim() ?? "";
-  if (!provided || provided.length < MIN_ADMIN_CODE_LENGTH) {
+  // Staff codes may be 8+; admin codes from signup are 12+.
+  if (!provided || provided.length < MIN_STAFF_CODE_LENGTH) {
     if (provided) {
       const until = await recordAuthFailure(aBucket, now);
       if (until) {
