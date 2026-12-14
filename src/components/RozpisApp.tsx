@@ -114,6 +114,7 @@ export default function RozpisApp({
   const [gateRestaurantName, setGateRestaurantName] = useState<string | null>(
     null,
   );
+  const [demoHint, setDemoHint] = useState<string | null>(null);
   const logoPressRef = useRef<number | null>(null);
   const isAdmin = auth?.role === "admin";
   const brandName = state?.restaurant?.name || gateRestaurantName || "Rozpis";
@@ -308,9 +309,13 @@ export default function RozpisApp({
         if (res.ok) {
           const data = (await res.json()) as {
             restaurant?: { name?: string };
+            demoHint?: string | null;
           };
-          if (!cancelled && data.restaurant?.name) {
-            setGateRestaurantName(data.restaurant.name);
+          if (!cancelled) {
+            if (data.restaurant?.name) {
+              setGateRestaurantName(data.restaurant.name);
+            }
+            if (data.demoHint) setDemoHint(data.demoHint);
           }
         }
       } catch {
@@ -775,6 +780,11 @@ export default function RozpisApp({
           <p className="gate-prompt mt-4">
             Team- oder Admin-Code eingeben.
           </p>
+          {demoHint ? (
+            <p className="mt-2 text-sm text-[var(--ink-muted)]">
+              Demo-Admin: <code className="text-[var(--gold)]">{demoHint}</code>
+            </p>
+          ) : null}
           <form
             className="mt-6 flex w-full max-w-[20rem] flex-col gap-3"
             onSubmit={(e) => {

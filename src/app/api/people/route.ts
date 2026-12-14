@@ -6,6 +6,7 @@ import {
   MIN_STAFF_CODE_LENGTH,
   requireAccess,
   requireAdmin,
+  verifyLoginCode,
 } from "@/lib/access";
 import { sql } from "@/lib/db";
 import type { Person } from "@/lib/types";
@@ -33,6 +34,7 @@ function normalizeTime(value: string | undefined, fallback: string): string {
 async function parseLoginCode(
   raw: string | null | undefined,
   restaurantId: number,
+  adminCodeHash: string | null,
   excludeId?: number,
 ): Promise<
   | { ok: true; hash: string | null; clear: boolean }
@@ -54,8 +56,7 @@ async function parseLoginCode(
   if (code.length > 64) {
     return { ok: false, error: "Login-Code ist zu lang." };
   }
-  const admin = process.env.EDIT_CODE?.trim() ?? "";
-  if (admin && code === admin) {
+  if (adminCodeHash && verifyLoginCode(code, adminCodeHash)) {
     return {
       ok: false,
       error: "Login-Code darf nicht dem Admin-Code entsprechen.",
@@ -109,7 +110,11 @@ export async function POST(request: NextRequest) {
   }
   const workStart = normalizeTime(body.work_start, "08:00");
   const workEnd = normalizeTime(body.work_end, "16:00");
-  const parsed = await parseLoginCode(body.login_code, auth.restaurant.id);
+  const parsed = await parseLoginCode(
+    body.login_code,
+    auth.restaurant.id,
+    auth.restaurant.admin_code_hash,
+  );
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });
   }
@@ -158,7 +163,12 @@ export async function PATCH(request: NextRequest) {
 
   const hasLoginField = Object.prototype.hasOwnProperty.call(body, "login_code");
   const parsed = hasLoginField
-    ? await parseLoginCode(body.login_code, auth.restaurant.id, body.id)
+    ? await parseLoginCode(
+        body.login_code,
+        auth.restaurant.id,
+        auth.restaurant.admin_code_hash,
+        body.id,
+      )
     : ({ ok: true as const, hash: null, clear: false } as const);
   if (!parsed.ok) {
     return NextResponse.json({ error: parsed.error }, { status: 400 });

@@ -93,7 +93,7 @@ export default function MarketingHome() {
               href="/t/fitz"
               className="inline-flex h-12 items-center justify-center rounded-full border border-white/15 px-6 text-sm transition hover:bg-white/5"
             >
-              Live-Demo öffnen
+              Demo Fitz (Code: fitz-demo-admin)
             </Link>
           </div>
         </section>

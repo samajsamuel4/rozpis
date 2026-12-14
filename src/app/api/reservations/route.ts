@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireMutate } from "@/lib/access";
+import { requireAdmin, requireMutate } from "@/lib/access";
 import { sql } from "@/lib/db";
 import type { Reservation } from "@/lib/types";
 
@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
-  const auth = await requireMutate(request);
+  const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
 
   const body = (await request.json()) as {
@@ -125,7 +125,7 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
-  const auth = await requireMutate(request);
+  const auth = await requireAdmin(request);
   if (!auth.ok) return auth.response;
 
   const id = Number(request.nextUrl.searchParams.get("id"));

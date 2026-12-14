@@ -67,7 +67,17 @@ async function seedSample(db: PGlite): Promise<void> {
   const restaurantId = rest.rows[0]?.id;
   if (!restaurantId) return;
 
-  // No personal login hashes — local unlock uses EDIT_CODE only.
+  // Demo Fitz admin: fitz-demo-admin (same hash as migration 012).
+  await db.query(
+    `update restaurants
+     set admin_code_hash = $2
+     where id = $1 and (admin_code_hash is null or admin_code_hash = '')`,
+    [
+      restaurantId,
+      "scrypt$16384$8$1$375b1f006aeb4dccf759c0882e3b3ff4$b2507afee63357bbed2477e861427167d1f7f992a2d5f43415b04559861e2ecf",
+    ],
+  );
+
   await db.query(
     `insert into people (restaurant_id, name, color) values
       ($1, 'Samuel', '#2f6f5e'),

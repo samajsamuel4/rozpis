@@ -16,29 +16,30 @@ Früher: intern **FitzTeam** für Restaurant Fitz (`/t/fitz`).
 ## Access
 
 - **Staff:** persönlicher Login-Code (Admin setzt ihn unter Team)
-- **Admin / Team:** Code nur beim Login; danach httpOnly Session-Cookie (kein Code in sessionStorage)
-- **Admin-Code:** beim Signup gesetzt. Legacy: `EDIT_CODE` nur wenn der Betrieb noch keinen eigenen Admin-Hash hat (z. B. Demo Fitz)
-- API: Header `X-Edit-Code` + `X-Restaurant-Slug`
+- **Admin:** Admin-Code des Betriebs (beim Signup gesetzt)
+- Nach Login: httpOnly Session-Cookie (Code bleibt nicht im Browser)
+- Demo Fitz: Admin-Code `fitz-demo-admin`
+- API Login: Header `X-Edit-Code` + `X-Restaurant-Slug` (danach Cookie)
 
 ## Local
 
 ```bash
-env -u DATABASE_URL EDIT_CODE=dev-local-demo-code npm run dev
+env -u DATABASE_URL npm run dev
 ```
 
 Dann:
 
 - Landing: http://127.0.0.1:3000/
-- Demo Fitz: http://127.0.0.1:3000/t/fitz
+- Demo Fitz: http://127.0.0.1:3000/t/fitz → Code `fitz-demo-admin`
 - Signup: http://127.0.0.1:3000/signup
 
-Sample mode (PGlite) ohne `DATABASE_URL` — Unlock mit `EDIT_CODE`.
+Sample mode (PGlite) ohne `DATABASE_URL`.
 
 ## Stack
 
 - Next.js App Router
 - Postgres via `cursor-app.json` + `migrations/`
-- Auth via codes (scrypt)
+- Auth via codes (scrypt) + session cookies
 
 ## Scripts
 
@@ -48,5 +49,5 @@ Sample mode (PGlite) ohne `DATABASE_URL` — Unlock mit `EDIT_CODE`.
 
 ## Roadmap
 
-1. Stripe Checkout für Starter/Pro
-2. AI-Rezeption als Add-on (nächster Produkt-Schritt)
+- Stripe Checkout
+- AI-Rezeption als Add-on

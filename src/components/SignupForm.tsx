@@ -93,11 +93,11 @@ export default function SignupForm() {
             </span>
           </label>
           <label className="block space-y-1.5 text-sm">
-            <span>Admin-Code (min. 8 Zeichen)</span>
+            <span>Admin-Code (min. 12 Zeichen)</span>
             <input
               required
               type="password"
-              minLength={8}
+              minLength={12}
               value={adminCode}
               onChange={(e) => setAdminCode(e.target.value)}
               className="w-full rounded-xl border border-white/15 bg-white/5 px-3 py-2.5"

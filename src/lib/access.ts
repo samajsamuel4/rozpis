@@ -26,11 +26,11 @@ export const MIN_STAFF_CODE_LENGTH = 8;
 /** @deprecated Use MIN_ADMIN_CODE_LENGTH / MIN_STAFF_CODE_LENGTH. */
 export const MIN_CODE_LENGTH = MIN_ADMIN_CODE_LENGTH;
 /** Non-secret build stamp for deploy freshness. */
-export const ACCESS_BUILD = "2026-12-14-session-r3";
+export const ACCESS_BUILD = "2026-12-14-harden-r4";
 const SIGNUP_WINDOW_MS = 60 * 60 * 1000;
-const SIGNUP_MAX = 3;
+const SIGNUP_MAX = 2;
 const SIGNUP_GLOBAL_WINDOW_MS = 24 * 60 * 60 * 1000;
-const SIGNUP_GLOBAL_MAX = 25;
+const SIGNUP_GLOBAL_MAX = 12;
 
 const FAIL_WINDOW_MS = 15 * 60 * 1000;
 const FAIL_MAX = 5;
@@ -310,11 +310,6 @@ export async function assertSignupRateLimit(
   return null;
 }
 
-function configuredEditCode(): string | null {
-  const fromEnv = process.env.EDIT_CODE?.trim() ?? "";
-  return fromEnv !== "" ? fromEnv : null;
-}
-
 function codesMatch(provided: string, expected: string): boolean {
   const a = Buffer.from(provided);
   const b = Buffer.from(expected);
@@ -500,9 +495,8 @@ async function upgradeLoginHashIfNeeded(
 }
 
 /**
- * Resolve X-Edit-Code as per-tenant admin hash, personal staff code,
- * or legacy platform EDIT_CODE only when this restaurant has no own admin hash.
- * EDIT_CODE must never unlock arbitrary tenants in multi-tenant mode.
+ * Resolve X-Edit-Code as per-tenant admin hash or personal staff code.
+ * Platform EDIT_CODE is never a cross-tenant admin bypass.
  */
 async function resolveCode(
   provided: string,
@@ -513,18 +507,6 @@ async function resolveCode(
     verifyLoginCode(provided, restaurant.admin_code_hash)
   ) {
     return { role: "admin" };
-  }
-
-  // Legacy single-secret path (e.g. Fitz before tenant admin hash).
-  if (!restaurant.admin_code_hash) {
-    const expected = configuredEditCode();
-    if (
-      expected &&
-      expected.length >= MIN_ADMIN_CODE_LENGTH &&
-      codesMatch(provided, expected)
-    ) {
-      return { role: "admin" };
-    }
   }
 
   const rows = await sql<{
@@ -576,10 +558,8 @@ export async function loginCodeTakenByOther(
 }
 
 export function adminCodeIsWeak(restaurant?: Restaurant): boolean {
-  if (restaurant?.admin_code_hash) return false;
-  const expected = configuredEditCode();
-  if (!expected) return true;
-  return expected.length < 16;
+  // Weakness of plaintext env codes no longer applies — tenants use hashed admin codes.
+  return !restaurant?.admin_code_hash;
 }
 
 async function authenticate(
@@ -632,24 +612,8 @@ async function authenticate(
     }
   }
 
-  const expected = configuredEditCode();
   const hasTenantAdmin = Boolean(restaurant.admin_code_hash);
-  const legacyEnvOk =
-    !hasTenantAdmin &&
-    Boolean(expected) &&
-    (expected?.length ?? 0) >= MIN_ADMIN_CODE_LENGTH;
-  if (!hasTenantAdmin && !legacyEnvOk) {
-    if (expected && expected.length > 0 && expected.length < MIN_ADMIN_CODE_LENGTH) {
-      return {
-        ok: false,
-        response: NextResponse.json(
-          {
-            error: `EDIT_CODE muss mindestens ${MIN_ADMIN_CODE_LENGTH} Zeichen haben.`,
-          },
-          { status: 503 },
-        ),
-      };
-    }
+  if (!hasTenantAdmin) {
     return {
       ok: false,
       response: NextResponse.json(

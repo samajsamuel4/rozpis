@@ -19,14 +19,12 @@ export async function GET(request: NextRequest) {
   if (!tenant.ok) return tenant.response;
   const restaurant = tenant.restaurant;
 
-  const envCode = process.env.EDIT_CODE?.trim() ?? "";
-  const adminAvailable = Boolean(restaurant.admin_code_hash)
-    ? true
-    : envCode.length >= 8;
+  const isDemo = restaurant.slug === "fitz";
 
   return NextResponse.json({
     people: [] as Array<{ id: number; name: string }>,
-    adminAvailable,
+    adminAvailable: Boolean(restaurant.admin_code_hash),
+    demoHint: isDemo ? "fitz-demo-admin" : null,
     restaurant: {
       slug: restaurant.slug,
       name: restaurant.name,
