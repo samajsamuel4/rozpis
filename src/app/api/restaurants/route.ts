@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   assertSameOrigin,
+  assertSignupRateLimit,
   hashLoginCode,
   MIN_ADMIN_CODE_LENGTH,
 } from "@/lib/access";
@@ -28,6 +29,9 @@ export async function POST(request: NextRequest) {
       { status: 403 },
     );
   }
+
+  const rateBlock = await assertSignupRateLimit(request);
+  if (rateBlock) return rateBlock;
 
   let body: { name?: string; slug?: string; adminCode?: string } = {};
   try {

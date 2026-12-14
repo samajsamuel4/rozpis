@@ -33,9 +33,10 @@ export async function GET(request: NextRequest) {
     [restaurant.id],
   );
 
-  const adminAvailable =
-    Boolean(process.env.EDIT_CODE?.trim()) ||
-    Boolean(restaurant.admin_code_hash);
+  const envCode = process.env.EDIT_CODE?.trim() ?? "";
+  const adminAvailable = Boolean(restaurant.admin_code_hash)
+    ? true
+    : envCode.length >= 8;
 
   return NextResponse.json({
     people,

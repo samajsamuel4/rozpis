@@ -21,7 +21,9 @@ export const MIN_STAFF_CODE_LENGTH = 8;
 /** @deprecated Use MIN_ADMIN_CODE_LENGTH / MIN_STAFF_CODE_LENGTH. */
 export const MIN_CODE_LENGTH = MIN_ADMIN_CODE_LENGTH;
 /** Non-secret build stamp for deploy freshness. */
-export const ACCESS_BUILD = "2026-12-14-multitenant-r1";
+export const ACCESS_BUILD = "2026-12-14-multitenant-r2";
+const SIGNUP_WINDOW_MS = 60 * 60 * 1000;
+const SIGNUP_MAX = 5;
 
 const FAIL_WINDOW_MS = 15 * 60 * 1000;
 const FAIL_MAX = 5;
@@ -223,6 +225,53 @@ export async function assertGateRateLimit(
   return null;
 }
 
+function signupBucket(request: NextRequest): string {
+  return `signup:${clientKey(request)}`;
+}
+
+/**
+ * Rate limit self-serve Betrieb creation (per client).
+ * Reuses fail_count / window_start_ms on a dedicated bucket.
+ */
+export async function assertSignupRateLimit(
+  request: NextRequest,
+): Promise<NextResponse | null> {
+  const now = Date.now();
+  const bucket = signupBucket(request);
+  await ensureBucket(bucket);
+  const row = await loadBucket(bucket);
+  let count = num(row.fail_count);
+  let windowStart = num(row.window_start_ms);
+
+  if (windowStart === 0 || now - windowStart > SIGNUP_WINDOW_MS) {
+    count = 0;
+    windowStart = now;
+  }
+  if (count >= SIGNUP_MAX) {
+    const retryAfter = Math.max(
+      1,
+      Math.ceil((windowStart + SIGNUP_WINDOW_MS - now) / 1000),
+    );
+    return NextResponse.json(
+      { error: "Zu viele neue Betriebe. Bitte später erneut versuchen." },
+      {
+        status: 429,
+        headers: { "Retry-After": String(retryAfter) },
+      },
+    );
+  }
+  count += 1;
+  await sql(
+    `update rate_limits
+     set fail_count = $2,
+         window_start_ms = $3,
+         updated_at = now()
+     where bucket = $1`,
+    [bucket, count, windowStart],
+  );
+  return null;
+}
+
 function configuredEditCode(): string | null {
   const fromEnv = process.env.EDIT_CODE?.trim() ?? "";
   return fromEnv !== "" ? fromEnv : null;
@@ -413,25 +462,31 @@ async function upgradeLoginHashIfNeeded(
 }
 
 /**
- * Resolve X-Edit-Code as platform EDIT_CODE, per-tenant admin hash,
- * or a personal staff login code in this restaurant.
+ * Resolve X-Edit-Code as per-tenant admin hash, personal staff code,
+ * or legacy platform EDIT_CODE only when this restaurant has no own admin hash.
+ * EDIT_CODE must never unlock arbitrary tenants in multi-tenant mode.
  */
 async function resolveCode(
   provided: string,
   restaurant: Restaurant,
 ): Promise<AuthSession | null> {
-  const expected = configuredEditCode();
-  if (expected && expected.length >= MIN_ADMIN_CODE_LENGTH) {
-    if (codesMatch(provided, expected)) {
-      return { role: "admin" };
-    }
-  }
-
   if (
     restaurant.admin_code_hash &&
     verifyLoginCode(provided, restaurant.admin_code_hash)
   ) {
     return { role: "admin" };
+  }
+
+  // Legacy single-secret path (e.g. Fitz before tenant admin hash).
+  if (!restaurant.admin_code_hash) {
+    const expected = configuredEditCode();
+    if (
+      expected &&
+      expected.length >= MIN_ADMIN_CODE_LENGTH &&
+      codesMatch(provided, expected)
+    ) {
+      return { role: "admin" };
+    }
   }
 
   const rows = await sql<{
@@ -509,27 +564,29 @@ async function authenticate(
   }
 
   const expected = configuredEditCode();
-  const hasPlatformAdmin =
-    Boolean(expected) && (expected?.length ?? 0) >= MIN_ADMIN_CODE_LENGTH;
   const hasTenantAdmin = Boolean(restaurant.admin_code_hash);
-  if (!hasPlatformAdmin && !hasTenantAdmin) {
+  const legacyEnvOk =
+    !hasTenantAdmin &&
+    Boolean(expected) &&
+    (expected?.length ?? 0) >= MIN_ADMIN_CODE_LENGTH;
+  if (!hasTenantAdmin && !legacyEnvOk) {
+    if (expected && expected.length > 0 && expected.length < MIN_ADMIN_CODE_LENGTH) {
+      return {
+        ok: false,
+        response: NextResponse.json(
+          {
+            error: `EDIT_CODE muss mindestens ${MIN_ADMIN_CODE_LENGTH} Zeichen haben.`,
+          },
+          { status: 503 },
+        ),
+      };
+    }
     return {
       ok: false,
       response: NextResponse.json(
         {
           error:
-            "Zugang deaktiviert: kein Admin-Code für diesen Betrieb (EDIT_CODE oder Betriebs-Admin).",
-        },
-        { status: 503 },
-      ),
-    };
-  }
-  if (expected && expected.length > 0 && expected.length < MIN_ADMIN_CODE_LENGTH) {
-    return {
-      ok: false,
-      response: NextResponse.json(
-        {
-          error: `EDIT_CODE muss mindestens ${MIN_ADMIN_CODE_LENGTH} Zeichen haben.`,
+            "Zugang deaktiviert: kein Admin-Code für diesen Betrieb.",
         },
         { status: 503 },
       ),
