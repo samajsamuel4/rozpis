@@ -11,7 +11,8 @@ export type Person = {
 
 export type AuthInfo =
   | { role: "admin"; personId: null; personName: null }
-  | { role: "staff"; personId: number; personName: string };
+  | { role: "staff"; personId: number; personName: string }
+  | { role: "viewer"; personId: null; personName: null };
 
 export type Shift = {
   id: number;

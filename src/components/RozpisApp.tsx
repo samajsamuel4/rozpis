@@ -114,8 +114,11 @@ export default function RozpisApp({
   const [gateRestaurantName, setGateRestaurantName] = useState<string | null>(
     null,
   );
+  const [demoViewable, setDemoViewable] = useState(false);
   const logoPressRef = useRef<number | null>(null);
   const isAdmin = auth?.role === "admin";
+  const isViewer = auth?.role === "viewer";
+  const canEdit = unlocked && !isViewer;
   const brandName = state?.restaurant?.name || gateRestaurantName || "Rozpis";
   const hoursCfg = state?.restaurant?.openingHours || DEFAULT_OPENING_HOURS;
   const timezone = state?.restaurant?.timezone || "Europe/Vienna";
@@ -226,7 +229,7 @@ export default function RozpisApp({
         const j = (await res.json().catch(() => null)) as {
           error?: string;
           ok?: boolean;
-          role?: "admin" | "staff";
+          role?: "admin" | "staff" | "viewer";
           personId?: number | null;
           personName?: string | null;
         } | null;
@@ -239,14 +242,18 @@ export default function RozpisApp({
           }
           throw new Error(j?.error || "Code ungültig");
         }
-        const nextAuth: AuthInfo =
-          j?.role === "admin"
-            ? { role: "admin", personId: null, personName: null }
-            : {
-                role: "staff",
-                personId: Number(j?.personId),
-                personName: j?.personName ?? "",
-              };
+        let nextAuth: AuthInfo;
+        if (j?.role === "admin") {
+          nextAuth = { role: "admin", personId: null, personName: null };
+        } else if (j?.role === "viewer") {
+          nextAuth = { role: "viewer", personId: null, personName: null };
+        } else {
+          nextAuth = {
+            role: "staff",
+            personId: Number(j?.personId),
+            personName: j?.personName ?? "",
+          };
+        }
         setAuth(nextAuth);
         if (nextAuth.role === "staff") {
           setWhoId(nextAuth.personId);
@@ -308,9 +315,13 @@ export default function RozpisApp({
         if (res.ok) {
           const data = (await res.json()) as {
             restaurant?: { name?: string };
+            demoViewable?: boolean;
           };
-          if (!cancelled && data.restaurant?.name) {
-            setGateRestaurantName(data.restaurant.name);
+          if (!cancelled) {
+            if (data.restaurant?.name) {
+              setGateRestaurantName(data.restaurant.name);
+            }
+            setDemoViewable(Boolean(data.demoViewable));
           }
         }
       } catch {
@@ -409,9 +420,42 @@ export default function RozpisApp({
   }
 
   async function requireUnlock(): Promise<boolean> {
-    if (unlocked) return true;
+    if (unlocked && !isViewer) return true;
+    if (isViewer) {
+      setError("Demo ist nur Ansicht — keine Änderungen.");
+      return false;
+    }
     setError("Bitte erneut anmelden");
     return false;
+  }
+
+  async function enterDemoView() {
+    setGateBusy(true);
+    setGateError(null);
+    try {
+      const res = await fetch("/api/demo", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: apiHeaders(undefined, true),
+        body: "{}",
+      });
+      const j = (await res.json().catch(() => null)) as {
+        error?: string;
+        role?: string;
+      } | null;
+      if (!res.ok) {
+        throw new Error(j?.error || "Demo konnte nicht geladen werden");
+      }
+      setAuth({ role: "viewer", personId: null, personName: null });
+      setUnlocked(true);
+      setEnterPhase("zoom-in");
+      void load(year, month);
+    } catch (e) {
+      setGateError(e instanceof Error ? e.message : "Demo fehlgeschlagen");
+    } finally {
+      setGateBusy(false);
+      setBooting(false);
+    }
   }
 
   const shiftsByDate = useMemo(() => {
@@ -773,44 +817,58 @@ export default function RozpisApp({
             {brandName}
           </h1>
           <p className="gate-prompt mt-4">
-            Team- oder Admin-Code eingeben.
+            {demoViewable
+              ? "Demo ansehen oder mit Code anmelden."
+              : "Team- oder Admin-Code eingeben."}
           </p>
-          <form
-            className="mt-6 flex w-full max-w-[20rem] flex-col gap-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void enterWithCode(editDraft);
-            }}
-          >
-            <label className="block text-left text-sm font-semibold text-[var(--ink-soft)]">
-              Code
-              <input
-                id="team-code"
-                className="field gate-field mt-1 min-h-[56px] px-4 text-center text-2xl tracking-[0.35em]"
-                type="password"
-                inputMode="text"
-                autoComplete="current-password"
-                maxLength={64}
-                placeholder="········"
-                value={editDraft}
-                onChange={(e) => setEditDraft(e.target.value)}
+          <div className="mt-6 flex w-full max-w-[20rem] flex-col gap-3">
+            {demoViewable ? (
+              <button
+                type="button"
+                className="btn btn-primary min-h-[52px] text-base"
                 disabled={gateBusy}
-                autoFocus
-              />
-            </label>
-            {gateError ? (
-              <p className="text-sm text-[#ffc9c9]" role="alert">
-                {gateError}
-              </p>
+                onClick={() => void enterDemoView()}
+              >
+                {gateBusy ? "Laden…" : "Demo ansehen"}
+              </button>
             ) : null}
-            <button
-              type="submit"
-              className="btn btn-primary min-h-[52px] text-base"
-              disabled={gateBusy || !editDraft.trim()}
+            <form
+              className="flex flex-col gap-3"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void enterWithCode(editDraft);
+              }}
             >
-              {gateBusy ? "Prüfen…" : "Öffnen"}
-            </button>
-          </form>
+              <label className="block text-left text-sm font-semibold text-[var(--ink-soft)]">
+                Code
+                <input
+                  id="team-code"
+                  className="field gate-field mt-1 min-h-[56px] px-4 text-center text-2xl tracking-[0.35em]"
+                  type="password"
+                  inputMode="text"
+                  autoComplete="current-password"
+                  maxLength={64}
+                  placeholder="········"
+                  value={editDraft}
+                  onChange={(e) => setEditDraft(e.target.value)}
+                  disabled={gateBusy}
+                  autoFocus={!demoViewable}
+                />
+              </label>
+              {gateError ? (
+                <p className="text-sm text-[#ffc9c9]" role="alert">
+                  {gateError}
+                </p>
+              ) : null}
+              <button
+                type="submit"
+                className="btn btn-ghost min-h-[48px] text-base"
+                disabled={gateBusy || !editDraft.trim()}
+              >
+                {gateBusy ? "Prüfen…" : "Mit Code öffnen"}
+              </button>
+            </form>
+          </div>
         </div>
       </div>
     );
@@ -836,7 +894,9 @@ export default function RozpisApp({
 
       <header className="app-header anim-rise mb-3">
         <div className="app-header-brand">
-          <p className="eyebrow mb-1">Rozpis</p>
+          <p className="eyebrow mb-1">
+            Rozpis{isViewer ? " · Demo (nur Ansicht)" : ""}
+          </p>
           <h1
             className="brand-title brand-secret text-[clamp(2.35rem,11vw,3rem)]"
             title={brandName}
@@ -866,6 +926,7 @@ export default function RozpisApp({
         <button
           type="button"
           className="btn btn-action btn-action-einkauf"
+          disabled={!canEdit}
           onClick={() => setModal({ type: "shopping" })}
         >
           Einkauf
@@ -873,6 +934,7 @@ export default function RozpisApp({
         <button
           type="button"
           className="btn btn-action btn-action-reserve"
+          disabled={!canEdit}
           onClick={() => setModal({ type: "gastro" })}
         >
           Gastro
@@ -880,6 +942,7 @@ export default function RozpisApp({
         <button
           type="button"
           className="btn btn-action btn-action-reserve"
+          disabled={!canEdit}
           onClick={() => setModal({ type: "reservation" })}
         >
           Reservierung
@@ -887,8 +950,8 @@ export default function RozpisApp({
         <button
           type="button"
           className="btn btn-action btn-action-frei"
+          disabled={!canEdit || (state?.people.length ?? 0) === 0}
           onClick={() => setModal({ type: "leave" })}
-          disabled={(state?.people.length ?? 0) === 0}
         >
           Frei
         </button>

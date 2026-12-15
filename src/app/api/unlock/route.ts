@@ -50,6 +50,10 @@ export async function POST(request: NextRequest) {
     return response;
   }
 
+  if (auth.session.role !== "staff") {
+    return NextResponse.json({ error: "Code ungültig." }, { status: 401 });
+  }
+
   if (personId != null && auth.session.personId !== personId) {
     return NextResponse.json(
       { error: "Code gehört nicht zu dieser Person." },

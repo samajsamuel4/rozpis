@@ -21,6 +21,8 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     people: [] as Array<{ id: number; name: string }>,
     adminAvailable: Boolean(restaurant.admin_code_hash),
+    /** Public read-only showcase (Fitz only). */
+    demoViewable: restaurant.slug === "fitz",
     restaurant: {
       slug: restaurant.slug,
       name: restaurant.name,

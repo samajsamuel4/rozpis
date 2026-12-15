@@ -25,7 +25,7 @@ export const MIN_STAFF_CODE_LENGTH = 8;
 /** @deprecated Use MIN_ADMIN_CODE_LENGTH / MIN_STAFF_CODE_LENGTH. */
 export const MIN_CODE_LENGTH = MIN_ADMIN_CODE_LENGTH;
 /** Non-secret build stamp for deploy freshness. */
-export const ACCESS_BUILD = "2026-12-14-harden-r5";
+export const ACCESS_BUILD = "2026-12-15-demo-viewer-r6";
 const SIGNUP_WINDOW_MS = 60 * 60 * 1000;
 const SIGNUP_MAX = 2;
 const SIGNUP_GLOBAL_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -47,7 +47,8 @@ const SCRYPT_PREFIX = "scrypt$";
 
 export type AuthSession =
   | { role: "admin" }
-  | { role: "staff"; personId: number; personName: string };
+  | { role: "staff"; personId: number; personName: string }
+  | { role: "viewer" };
 
 export type AuthOk = { ok: true; session: AuthSession; restaurant: Restaurant };
 export type AuthFail = { ok: false; response: NextResponse };
@@ -590,6 +591,15 @@ async function authenticate(
       const cookieSession = await loadAuthSession(cookieToken, restaurant.id);
       if (cookieSession) {
         if (opts.mutate) {
+          if (cookieSession.role === "viewer") {
+            return {
+              ok: false,
+              response: NextResponse.json(
+                { error: "Demo ist nur Ansicht — keine Änderungen." },
+                { status: 403 },
+              ),
+            };
+          }
           const mBucket = mutateBucket(request);
           if (!(await recordMutation(mBucket, now))) {
             return {
@@ -742,8 +752,14 @@ export function assertPersonScope(
   session: AuthSession,
   personId: number,
 ): NextResponse | null {
+  if (session.role === "viewer") {
+    return NextResponse.json(
+      { error: "Demo ist nur Ansicht — keine Änderungen." },
+      { status: 403 },
+    );
+  }
   if (session.role === "admin") return null;
-  if (session.personId === personId) return null;
+  if (session.role === "staff" && session.personId === personId) return null;
   return NextResponse.json(
     { error: "Nur eigene Einträge erlaubt." },
     { status: 403 },

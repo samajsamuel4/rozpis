@@ -4,15 +4,17 @@ import { sql } from "@/lib/db";
 
 export type SessionIdentity =
   | { role: "admin" }
-  | { role: "staff"; personId: number; personName: string };
+  | { role: "staff"; personId: number; personName: string }
+  | { role: "viewer" };
 
 export const SESSION_COOKIE = "rozpis_sid";
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
+const VIEWER_TTL_MS = 2 * 60 * 60 * 1000;
 
 export type StoredSession = {
   id: string;
   restaurant_id: number;
-  role: "admin" | "staff";
+  role: "admin" | "staff" | "viewer";
   person_id: number | null;
   person_name: string | null;
   token_hash: string;
@@ -42,7 +44,9 @@ export async function createAuthSession(opts: {
   const secret = randomBytes(24).toString("base64url");
   const token = `${id}.${secret}`;
   const tokenHash = hashToken(token);
-  const expiresAt = Date.now() + SESSION_TTL_MS;
+  const ttl =
+    opts.session.role === "viewer" ? VIEWER_TTL_MS : SESSION_TTL_MS;
+  const expiresAt = Date.now() + ttl;
   const personId = opts.session.role === "staff" ? opts.session.personId : null;
   const personName =
     opts.session.role === "staff" ? opts.session.personName : null;
@@ -68,8 +72,10 @@ export async function createAuthSession(opts: {
 export function attachSessionCookie(
   response: NextResponse,
   token: string,
+  opts?: { maxAgeSec?: number },
 ): void {
-  const maxAge = Math.floor(SESSION_TTL_MS / 1000);
+  const maxAge =
+    opts?.maxAgeSec ?? Math.floor(SESSION_TTL_MS / 1000);
   response.cookies.set(SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "strict",
@@ -114,6 +120,7 @@ export async function loadAuthSession(
     return null;
   }
   if (row.role === "admin") return { role: "admin" };
+  if (row.role === "viewer") return { role: "viewer" };
   if (row.person_id == null) return null;
   return {
     role: "staff",

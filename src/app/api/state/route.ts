@@ -46,6 +46,7 @@ export async function GET(request: NextRequest) {
      order by name`,
     [restaurant.id],
   );
+  const isViewer = auth.session.role === "viewer";
   const people = admin
     ? peopleRaw
     : peopleRaw.map((p) => ({ ...p, has_login_code: undefined }));
@@ -90,7 +91,7 @@ export async function GET(request: NextRequest) {
     [start, end, restaurant.id],
   );
 
-  const reservations = await sql<Reservation>(
+  const reservationsRaw = await sql<Reservation>(
     `select id, reservation_date::text as reservation_date,
             reservation_time, guest_count, guest_name, note,
             created_at::text
@@ -100,6 +101,14 @@ export async function GET(request: NextRequest) {
      order by reservation_date, reservation_time, guest_name`,
     [start, end, restaurant.id],
   );
+  // Public demo viewers see counts/times, not guest names or notes.
+  const reservations = isViewer
+    ? reservationsRaw.map((r) => ({
+        ...r,
+        guest_name: "Gast",
+        note: "",
+      }))
+    : reservationsRaw;
 
   const reservationTotals: ReservationDayTotal[] = [];
   for (const r of reservations) {
@@ -120,11 +129,13 @@ export async function GET(request: NextRequest) {
   const authPayload =
     auth.session.role === "admin"
       ? { role: "admin" as const, personId: null, personName: null }
-      : {
-          role: "staff" as const,
-          personId: auth.session.personId,
-          personName: auth.session.personName,
-        };
+      : auth.session.role === "viewer"
+        ? { role: "viewer" as const, personId: null, personName: null }
+        : {
+            role: "staff" as const,
+            personId: auth.session.personId,
+            personName: auth.session.personName,
+          };
 
   return NextResponse.json({
     sampleMode: isSampleMode(),
