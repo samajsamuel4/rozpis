@@ -25,7 +25,7 @@ export const MIN_STAFF_CODE_LENGTH = 8;
 /** @deprecated Use MIN_ADMIN_CODE_LENGTH / MIN_STAFF_CODE_LENGTH. */
 export const MIN_CODE_LENGTH = MIN_ADMIN_CODE_LENGTH;
 /** Non-secret build stamp for deploy freshness. */
-export const ACCESS_BUILD = "2026-12-15-demo-viewer-r6";
+export const ACCESS_BUILD = "2026-12-15-competitor-ux-r8";
 const SIGNUP_WINDOW_MS = 60 * 60 * 1000;
 const SIGNUP_MAX = 2;
 const SIGNUP_GLOBAL_WINDOW_MS = 24 * 60 * 60 * 1000;

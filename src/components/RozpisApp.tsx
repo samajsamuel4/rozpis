@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -115,6 +116,7 @@ export default function RozpisApp({
     null,
   );
   const [demoViewable, setDemoViewable] = useState(false);
+  const [showCodeLogin, setShowCodeLogin] = useState(false);
   const logoPressRef = useRef<number | null>(null);
   const isAdmin = auth?.role === "admin";
   const isViewer = auth?.role === "viewer";
@@ -306,6 +308,7 @@ export default function RozpisApp({
 
     let cancelled = false;
     void (async () => {
+      let canDemo = false;
       try {
         const res = await fetch("/api/gate", {
           cache: "no-store",
@@ -321,7 +324,8 @@ export default function RozpisApp({
             if (data.restaurant?.name) {
               setGateRestaurantName(data.restaurant.name);
             }
-            setDemoViewable(Boolean(data.demoViewable));
+            canDemo = Boolean(data.demoViewable);
+            setDemoViewable(canDemo);
           }
         }
       } catch {
@@ -352,7 +356,49 @@ export default function RozpisApp({
           return;
         }
       } catch {
-        /* fall through to locked gate */
+        /* fall through */
+      }
+
+      if (cancelled) return;
+
+      // Fitz: open read-only demo immediately so the calendar is obvious.
+      if (canDemo) {
+        try {
+          const demoRes = await fetch("/api/demo", {
+            method: "POST",
+            credentials: "same-origin",
+            headers: {
+              "content-type": "application/json",
+              "x-restaurant-slug": slug,
+            },
+            body: "{}",
+          });
+          if (cancelled) return;
+          if (demoRes.ok) {
+            setAuth({ role: "viewer", personId: null, personName: null });
+            setUnlocked(true);
+            setEnterPhase("done");
+            const nowDate = new Date();
+            const stateRes = await fetch(
+              `/api/state?year=${nowDate.getFullYear()}&month=${nowDate.getMonth()}`,
+              {
+                cache: "no-store",
+                credentials: "same-origin",
+                headers: { "x-restaurant-slug": slug },
+              },
+            );
+            if (cancelled) return;
+            if (stateRes.ok) {
+              const data = (await stateRes.json()) as AppState;
+              setState(data);
+              if (data.auth) setAuth(data.auth);
+            }
+            setBooting(false);
+            return;
+          }
+        } catch {
+          /* show gate instead */
+        }
       }
 
       if (!cancelled) setBooting(false);
@@ -818,8 +864,8 @@ export default function RozpisApp({
           </h1>
           <p className="gate-prompt mt-4">
             {demoViewable
-              ? "Demo ansehen oder mit Code anmelden."
-              : "Team- oder Admin-Code eingeben."}
+              ? "Beispiel-Dienstplan — nur ansehen."
+              : "Mit deinem Code öffnen."}
           </p>
           <div className="mt-6 flex w-full max-w-[20rem] flex-col gap-3">
             {demoViewable ? (
@@ -829,45 +875,61 @@ export default function RozpisApp({
                 disabled={gateBusy}
                 onClick={() => void enterDemoView()}
               >
-                {gateBusy ? "Laden…" : "Demo ansehen"}
+                {gateBusy ? "Laden…" : "Kalender öffnen"}
               </button>
             ) : null}
-            <form
-              className="flex flex-col gap-3"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void enterWithCode(editDraft);
-              }}
-            >
-              <label className="block text-left text-sm font-semibold text-[var(--ink-soft)]">
-                Code
-                <input
-                  id="team-code"
-                  className="field gate-field mt-1 min-h-[56px] px-4 text-center text-2xl tracking-[0.35em]"
-                  type="password"
-                  inputMode="text"
-                  autoComplete="current-password"
-                  maxLength={64}
-                  placeholder="········"
-                  value={editDraft}
-                  onChange={(e) => setEditDraft(e.target.value)}
-                  disabled={gateBusy}
-                  autoFocus={!demoViewable}
-                />
-              </label>
-              {gateError ? (
-                <p className="text-sm text-[#ffc9c9]" role="alert">
-                  {gateError}
-                </p>
-              ) : null}
+            {demoViewable && !showCodeLogin ? (
               <button
-                type="submit"
-                className="btn btn-ghost min-h-[48px] text-base"
-                disabled={gateBusy || !editDraft.trim()}
+                type="button"
+                className="text-sm text-[var(--ink-muted)] underline-offset-2 hover:underline"
+                onClick={() => setShowCodeLogin(true)}
               >
-                {gateBusy ? "Prüfen…" : "Mit Code öffnen"}
+                Team-Login mit Code
               </button>
-            </form>
+            ) : null}
+            {(!demoViewable || showCodeLogin) && (
+              <form
+                className="flex flex-col gap-3"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void enterWithCode(editDraft);
+                }}
+              >
+                <label className="block text-left text-sm font-semibold text-[var(--ink-soft)]">
+                  Code
+                  <input
+                    id="team-code"
+                    className="field gate-field mt-1 min-h-[56px] px-4 text-center text-2xl tracking-[0.35em]"
+                    type="password"
+                    inputMode="text"
+                    autoComplete="current-password"
+                    maxLength={64}
+                    placeholder="········"
+                    value={editDraft}
+                    onChange={(e) => setEditDraft(e.target.value)}
+                    disabled={gateBusy}
+                    autoFocus
+                  />
+                </label>
+                {gateError ? (
+                  <p className="text-sm text-[#ffc9c9]" role="alert">
+                    {gateError}
+                  </p>
+                ) : null}
+                <button
+                  type="submit"
+                  className="btn btn-primary min-h-[52px] text-base"
+                  disabled={gateBusy || !editDraft.trim()}
+                >
+                  {gateBusy ? "Prüfen…" : "Öffnen"}
+                </button>
+              </form>
+            )}
+            {gateError && demoViewable && !showCodeLogin ? (
+              <p className="text-sm text-[#ffc9c9]" role="alert">
+                {gateError}
+              </p>
+            ) : null}
           </div>
         </div>
       </div>
@@ -894,9 +956,7 @@ export default function RozpisApp({
 
       <header className="app-header anim-rise mb-3">
         <div className="app-header-brand">
-          <p className="eyebrow mb-1">
-            Rozpis{isViewer ? " · Demo (nur Ansicht)" : ""}
-          </p>
+          <p className="eyebrow mb-1">Rozpis</p>
           <h1
             className="brand-title brand-secret text-[clamp(2.35rem,11vw,3rem)]"
             title={brandName}
@@ -908,63 +968,74 @@ export default function RozpisApp({
           >
             {brandName}
           </h1>
+          {isViewer ? (
+            <p className="mt-2 max-w-sm text-sm leading-relaxed text-[var(--ink-soft)]">
+              Demo — nur ansehen. Tippe auf einen Tag im Kalender.
+            </p>
+          ) : null}
           {state?.sampleMode ? (
             <p className="mt-1.5 text-sm text-[var(--gold)]">
               Beispieldaten (lokal)
-            </p>
-          ) : null}
-          {isAdmin && state?.adminCodeWeak ? (
-            <p className="mt-1.5 text-sm text-[var(--gold)]">
-              Admin-Code besser auf 16+ Zeichen verlängern (App-Secret).
             </p>
           ) : null}
         </div>
         <CountdownCorner countdown={countdown} onLock={lockEditing} />
       </header>
 
-      <nav className="action-grid anim-rise mb-3" aria-label="Aktionen">
-        <button
-          type="button"
-          className="btn btn-action btn-action-einkauf"
-          disabled={!canEdit}
-          onClick={() => setModal({ type: "shopping" })}
-        >
-          Einkauf
-        </button>
-        <button
-          type="button"
-          className="btn btn-action btn-action-reserve"
-          disabled={!canEdit}
-          onClick={() => setModal({ type: "gastro" })}
-        >
-          Gastro
-        </button>
-        <button
-          type="button"
-          className="btn btn-action btn-action-reserve"
-          disabled={!canEdit}
-          onClick={() => setModal({ type: "reservation" })}
-        >
-          Reservierung
-        </button>
-        <button
-          type="button"
-          className="btn btn-action btn-action-frei"
-          disabled={!canEdit || (state?.people.length ?? 0) === 0}
-          onClick={() => setModal({ type: "leave" })}
-        >
-          Frei
-        </button>
-        {isAdmin ? (
+      {canEdit ? (
+        <nav className="action-grid anim-rise mb-3" aria-label="Aktionen">
           <button
             type="button"
-            className="btn btn-action btn-action-team"
-            onClick={() => setModal({ type: "people" })}
+            className="btn btn-action btn-action-einkauf"
+            onClick={() => setModal({ type: "shopping" })}
           >
-            Team
+            Einkauf
           </button>
-        ) : null}
-      </nav>
+          <button
+            type="button"
+            className="btn btn-action btn-action-reserve"
+            onClick={() => setModal({ type: "gastro" })}
+          >
+            Gastro
+          </button>
+          <button
+            type="button"
+            className="btn btn-action btn-action-reserve"
+            onClick={() => setModal({ type: "reservation" })}
+          >
+            Reservierung
+          </button>
+          <button
+            type="button"
+            className="btn btn-action btn-action-frei"
+            disabled={(state?.people.length ?? 0) === 0}
+            onClick={() => setModal({ type: "leave" })}
+          >
+            Frei
+          </button>
+          {isAdmin ? (
+            <button
+              type="button"
+              className="btn btn-action btn-action-team"
+              onClick={() => setModal({ type: "people" })}
+            >
+              Team
+            </button>
+          ) : null}
+        </nav>
+      ) : isViewer ? (
+        <div className="mb-3 flex flex-wrap items-center gap-3 text-sm text-[var(--ink-muted)]">
+          <Link href="/" className="underline-offset-2 hover:underline">
+            ← Zur Startseite
+          </Link>
+          <Link
+            href="/signup"
+            className="rounded-full bg-[var(--gold)] px-3 py-1.5 font-semibold text-[var(--ink-dark)]"
+          >
+            Eigenen Betrieb starten
+          </Link>
+        </div>
+      ) : null}
 
       {error ? (
         <div
@@ -983,6 +1054,9 @@ export default function RozpisApp({
       ) : null}
 
       <section className="surface calendar-surface anim-rise p-3 sm:p-4">
+        <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-[var(--ink-muted)]">
+          Dienstplan
+        </p>
         <div className="calendar-nav mb-1 flex items-center justify-between gap-2">
           <button
             type="button"
@@ -990,7 +1064,7 @@ export default function RozpisApp({
             onClick={() => shiftMonth(-1)}
             aria-label="Voriger Monat"
           >
-            ‹
+            ‹ Monat
           </button>
           <h2 className="month-title text-center">
             {monthTitle(year, month)}
@@ -1001,7 +1075,7 @@ export default function RozpisApp({
             onClick={() => shiftMonth(1)}
             aria-label="Nächster Monat"
           >
-            ›
+            Monat ›
           </button>
         </div>
 

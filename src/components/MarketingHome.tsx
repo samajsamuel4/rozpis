@@ -2,168 +2,211 @@
 
 import Link from "next/link";
 
-const plans = [
-  {
-    name: "Trial",
-    price: "0 €",
-    blurb: "14 Tage testen — ein Betrieb, voller Dienstplan.",
-    features: ["Dienstplan + Frei", "Reservierungen", "Einkauf", "Gastro Pack"],
-  },
-  {
-    name: "Starter",
-    price: "39 €",
-    blurb: "Für kleine Küchen und Bars bis ~15 Leute.",
-    features: [
-      "Alles aus Trial",
-      "Kalkulation / Prep / Inventur",
-      "Eigener Admin-Code",
-      "E-Mail Support",
-    ],
-    highlight: true,
-  },
-  {
-    name: "Pro",
-    price: "79 €",
-    blurb: "Mehr Team, Priority Support, frühe Features.",
-    features: [
-      "Alles aus Starter",
-      "Priority Support",
-      "Früher Zugang zu AI-Rezeption (bald)",
-      "Onboarding-Hilfe",
-    ],
-  },
-];
-
+/**
+ * Landing patterns borrowed from DACH/US gastro schedulers
+ * (Staffomatic, gastromatic, 7shifts): pain→fix, one primary path,
+ * calendar as the product visual, short how-it-works.
+ */
 export default function MarketingHome() {
   return (
-    <main className="marketing-shell relative min-h-screen overflow-hidden text-[#e8efe9]">
+    <main className="min-h-screen bg-[#f4f2ec] text-[#1a1916]">
       <div
-        className="pointer-events-none absolute inset-0 -z-10"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[70vh]"
         aria-hidden
         style={{
           background:
-            "radial-gradient(ellipse 90% 55% at 15% -10%, rgba(183,242,125,0.18), transparent 55%), radial-gradient(ellipse 70% 45% at 90% 10%, rgba(47,154,134,0.16), transparent 50%), linear-gradient(165deg, #0b1210 0%, #121a16 42%, #0a0f0d 100%)",
-        }}
-      />
-      <div
-        className="pointer-events-none absolute inset-0 -z-10 opacity-[0.07]"
-        aria-hidden
-        style={{
-          backgroundImage:
-            "url(\"data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E\")",
+            "radial-gradient(ellipse 80% 60% at 70% 0%, rgba(47,154,134,0.14), transparent 55%), linear-gradient(180deg, #ebe7dc 0%, #f4f2ec 70%)",
         }}
       />
 
-      <div className="mx-auto flex w-full max-w-5xl flex-col px-5 pb-20 pt-8 sm:px-8">
-        <header className="flex items-center justify-between gap-4 anim-rise">
-          <p className="font-[family-name:var(--font-bricolage)] text-3xl tracking-tight sm:text-4xl">
+      <div className="relative mx-auto flex w-full max-w-5xl flex-col px-5 pb-24 pt-7 sm:px-8">
+        <header className="flex items-center justify-between gap-4">
+          <p className="font-[family-name:var(--font-bricolage)] text-3xl tracking-tight text-[#1a1916]">
             Rozpis
           </p>
-          <div className="flex gap-2">
+          <div className="flex items-center gap-2">
             <Link
               href="/t/fitz"
-              className="rounded-full border border-white/15 px-4 py-2 text-sm transition hover:bg-white/5"
+              className="hidden rounded-full px-4 py-2 text-sm text-[#3d3a34] hover:bg-black/5 sm:inline-flex"
             >
-              Demo Fitz
+              Demo
             </Link>
             <Link
               href="/signup"
-              className="rounded-full bg-[#b7f27d] px-4 py-2 text-sm font-semibold text-[#122018] transition hover:brightness-105"
+              className="rounded-full bg-[#1f6b5c] px-4 py-2 text-sm font-semibold text-white"
             >
-              Betrieb starten
+              Kostenlos starten
             </Link>
           </div>
         </header>
 
-        <section className="mt-20 max-w-2xl anim-rise" style={{ animationDelay: "80ms" }}>
-          <h1 className="font-[family-name:var(--font-bricolage)] text-5xl leading-[0.98] tracking-tight sm:text-7xl">
+        {/* Hero: brand + one job + one CTA path */}
+        <section className="mt-14 max-w-2xl sm:mt-20">
+          <p className="text-sm font-medium tracking-wide text-[#1f6b5c]">
+            Für kleine Restaurants &amp; Bars
+          </p>
+          <h1 className="mt-3 font-[family-name:var(--font-bricolage)] text-5xl leading-[0.96] tracking-tight text-[#1a1916] sm:text-6xl">
             Rozpis
           </h1>
-          <p className="mt-5 max-w-xl text-lg leading-relaxed text-[#c5d4ca] sm:text-xl">
-            Schichten, Frei und Einkauf für kleine Gastro — ohne Excel-Chaos.
+          <p className="mt-5 max-w-xl text-lg leading-relaxed text-[#4a4740] sm:text-xl">
+            Der Dienstplan ohne Excel und WhatsApp-Chaos. Schichten, Frei und
+            Einkauf — klar auf dem Handy.
           </p>
-          <div className="mt-9 flex flex-col gap-3 sm:flex-row">
-            <Link
-              href="/signup"
-              className="inline-flex h-12 items-center justify-center rounded-full bg-[#b7f27d] px-6 text-sm font-semibold text-[#122018] transition hover:brightness-105"
-            >
-              Kostenlos starten
-            </Link>
+          <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
             <Link
               href="/t/fitz"
-              className="inline-flex h-12 items-center justify-center rounded-full border border-white/15 px-6 text-sm transition hover:bg-white/5"
+              className="inline-flex h-12 items-center justify-center rounded-full bg-[#1f6b5c] px-7 text-sm font-semibold text-white"
             >
-              Demo ansehen (nur Ansicht)
+              Demo öffnen
+            </Link>
+            <Link
+              href="/signup"
+              className="inline-flex h-12 items-center justify-center rounded-full border border-[#1a1916]/15 bg-white/70 px-7 text-sm font-medium text-[#1a1916]"
+            >
+              Eigenen Betrieb anlegen
+            </Link>
+          </div>
+          <p className="mt-3 text-sm text-[#6b675e]">
+            Demo ist nur zum Anschauen · Trial gratis · keine Karte nötig
+          </p>
+        </section>
 
+        {/* Product visual: calendar mock (competitor pattern) */}
+        <section
+          className="mt-14 overflow-hidden rounded-[1.25rem] border border-[#1a1916]/08 bg-white shadow-[0_24px_60px_rgba(26,25,22,0.08)]"
+          aria-label="Beispiel-Dienstplan"
+        >
+          <div className="flex items-center justify-between border-b border-[#1a1916]/06 px-4 py-3 sm:px-5">
+            <p className="font-[family-name:var(--font-bricolage)] text-lg tracking-tight">
+              Dienstplan
+            </p>
+            <p className="text-sm text-[#6b675e]">März · Demo Fitz</p>
+          </div>
+          <div className="grid grid-cols-7 gap-px bg-[#1a1916]/06 p-px text-center text-[0.65rem] font-medium uppercase tracking-wider text-[#6b675e] sm:text-xs">
+            {["Mo", "Di", "Mi", "Do", "Fr", "Sa", "So"].map((d) => (
+              <div key={d} className="bg-[#faf9f6] py-2">
+                {d}
+              </div>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 gap-px bg-[#1a1916]/06 p-px">
+            {Array.from({ length: 28 }, (_, i) => {
+              const day = i + 1;
+              const work = [1, 2, 4, 5, 8, 9, 11, 12, 15, 16, 18, 19].includes(
+                day,
+              );
+              const frei = [3, 10, 17].includes(day);
+              return (
+                <div
+                  key={day}
+                  className="min-h-[4.2rem] bg-white p-1.5 text-left sm:min-h-[5rem] sm:p-2"
+                >
+                  <span className="text-xs font-semibold text-[#1a1916]">
+                    {day}
+                  </span>
+                  {work ? (
+                    <span className="mt-1 block rounded-md bg-[#1f6b5c]/12 px-1 py-0.5 text-[0.65rem] font-medium text-[#1f6b5c]">
+                      Arbeit
+                    </span>
+                  ) : null}
+                  {frei ? (
+                    <span className="mt-1 block rounded-md bg-[#c45c5c]/12 px-1 py-0.5 text-[0.65rem] font-medium text-[#a04444]">
+                      Frei
+                    </span>
+                  ) : null}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        {/* Pain → fix (Staffomatic / gastromatic) */}
+        <section className="mt-20">
+          <h2 className="font-[family-name:var(--font-bricolage)] text-3xl tracking-tight">
+            Excel war gestern
+          </h2>
+          <div className="mt-6 overflow-hidden rounded-2xl border border-[#1a1916]/08 bg-white">
+            <div className="grid sm:grid-cols-2">
+              <div className="border-b border-[#1a1916]/08 p-5 sm:border-b-0 sm:border-r">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#6b675e]">
+                  Heute oft so
+                </p>
+                <ul className="mt-3 space-y-2 text-sm leading-relaxed text-[#4a4740]">
+                  <li>· Plan in Excel, Foto in die WhatsApp-Gruppe</li>
+                  <li>· Frei per Zuruf — niemand hat den Überblick</li>
+                  <li>· Einkauf und Schichten an zwei Orten</li>
+                </ul>
+              </div>
+              <div className="bg-[#1f6b5c]/06 p-5">
+                <p className="text-xs font-semibold uppercase tracking-[0.16em] text-[#1f6b5c]">
+                  Mit Rozpis
+                </p>
+                <ul className="mt-3 space-y-2 text-sm leading-relaxed text-[#1a1916]">
+                  <li>· Ein Kalender fürs ganze Team</li>
+                  <li>· Frei beantragen, Admin sieht es sofort</li>
+                  <li>· Einkauf &amp; Gastro Pack neben dem Plan</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section className="mt-20">
+          <h2 className="font-[family-name:var(--font-bricolage)] text-3xl tracking-tight">
+            Drei Klicks zum Start
+          </h2>
+          <ol className="mt-8 space-y-8">
+            {[
+              {
+                n: "1",
+                t: "Demo öffnen",
+                d: "Restaurant Fitz — Kalender ansehen, nichts kaputt machen.",
+              },
+              {
+                n: "2",
+                t: "Betrieb anlegen",
+                d: "Name + Admin-Code. Du bekommst deinen Link /t/…",
+              },
+              {
+                n: "3",
+                t: "Team einladen",
+                d: "Unter Team Kollegen anlegen und jedem einen Code geben.",
+              },
+            ].map((step) => (
+              <li key={step.n} className="flex gap-4">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#1f6b5c] text-sm font-bold text-white">
+                  {step.n}
+                </span>
+                <div>
+                  <p className="font-[family-name:var(--font-bricolage)] text-xl tracking-tight">
+                    {step.t}
+                  </p>
+                  <p className="mt-1 text-sm leading-relaxed text-[#4a4740]">
+                    {step.d}
+                  </p>
+                </div>
+              </li>
+            ))}
+          </ol>
+          <div className="mt-10 flex flex-col gap-3 sm:flex-row">
+            <Link
+              href="/t/fitz"
+              className="inline-flex h-12 items-center justify-center rounded-full bg-[#1f6b5c] px-7 text-sm font-semibold text-white"
+            >
+              Jetzt Demo öffnen
+            </Link>
+            <Link
+              href="/signup"
+              className="inline-flex h-12 items-center justify-center rounded-full border border-[#1a1916]/15 bg-white px-7 text-sm font-medium"
+            >
+              Betrieb anlegen
             </Link>
           </div>
         </section>
 
-        <section className="mt-24 grid gap-8 md:grid-cols-3">
-          {[
-            {
-              t: "Dienstplan",
-              d: "Auto-Schichten aus Öffnungszeiten, Frei-Workflow, Stunden-Übersicht.",
-            },
-            {
-              t: "Gastro Pack",
-              d: "Kalkulation, Prep-Listen und Inventur — direkt neben dem Plan.",
-            },
-            {
-              t: "Mehrere Betriebe",
-              d: "Jeder Betrieb hat eigenen Link, Team und Admin-Code.",
-            },
-          ].map((item, i) => (
-            <article
-              key={item.t}
-              className="border-t border-white/15 pt-5 anim-rise"
-              style={{ animationDelay: `${140 + i * 70}ms` }}
-            >
-              <h2 className="font-[family-name:var(--font-bricolage)] text-2xl tracking-tight">
-                {item.t}
-              </h2>
-              <p className="mt-2 text-sm leading-relaxed text-[#a8b8ae]">
-                {item.d}
-              </p>
-            </article>
-          ))}
-        </section>
-
-        <section id="preise" className="mt-24">
-          <h2 className="font-[family-name:var(--font-bricolage)] text-3xl tracking-tight">
-            Preise
-          </h2>
-          <p className="mt-2 text-[#a8b8ae]">
-            Stripe-Checkout kommt als Nächstes. Jetzt: Trial anlegen und nutzen.
-          </p>
-          <div className="mt-8 grid gap-6 md:grid-cols-3">
-            {plans.map((plan) => (
-              <article
-                key={plan.name}
-                className={`border-t pt-5 ${
-                  plan.highlight
-                    ? "border-[#b7f27d]/70"
-                    : "border-white/15"
-                }`}
-              >
-                <p className="text-sm text-[#9bb59f]">{plan.name}</p>
-                <p className="mt-2 font-[family-name:var(--font-bricolage)] text-3xl">
-                  {plan.price}
-                  <span className="text-base text-[#a8b8ae]"> / Monat</span>
-                </p>
-                <p className="mt-2 text-sm text-[#a8b8ae]">{plan.blurb}</p>
-                <ul className="mt-4 space-y-1.5 text-sm text-[#c5d4ca]">
-                  {plan.features.map((f) => (
-                    <li key={f}>· {f}</li>
-                  ))}
-                </ul>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        <footer className="mt-16 border-t border-white/10 pt-6 text-sm text-[#7f9186]">
-          Rozpis · gebaut für kleine Gastro-Teams · AI-Rezeption folgt als Add-on
+        <footer className="mt-20 border-t border-[#1a1916]/1 pt-6 text-sm text-[#6b675e]">
+          Rozpis · gebaut für kleine Gastro-Teams · Stripe &amp; AI-Rezeption
+          folgen
         </footer>
       </div>
     </main>
