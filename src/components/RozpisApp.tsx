@@ -117,6 +117,7 @@ export default function RozpisApp({
   );
   const [demoViewable, setDemoViewable] = useState(false);
   const [showCodeLogin, setShowCodeLogin] = useState(false);
+  const [tipDismissed, setTipDismissed] = useState(false);
   const logoPressRef = useRef<number | null>(null);
   const isAdmin = auth?.role === "admin";
   const isViewer = auth?.role === "viewer";
@@ -205,6 +206,25 @@ export default function RozpisApp({
     if (!unlocked) return;
     void load(year, month);
   }, [year, month, load, unlocked]);
+
+  useEffect(() => {
+    try {
+      if (sessionStorage.getItem(`rozpis:${slug}:tip-dismissed`) === "1") {
+        setTipDismissed(true);
+      }
+    } catch {
+      /* ignore */
+    }
+  }, [slug]);
+
+  function dismissTip() {
+    setTipDismissed(true);
+    try {
+      sessionStorage.setItem(`rozpis:${slug}:tip-dismissed`, "1");
+    } catch {
+      /* ignore */
+    }
+  }
 
   const enterWithCode = useCallback(
     async (code: string) => {
@@ -968,12 +988,6 @@ export default function RozpisApp({
           >
             {brandName}
           </h1>
-          {isViewer ? (
-            <p className="mt-2 max-w-sm text-sm leading-relaxed text-[var(--ink-soft)]">
-              Demo — nur Dienstplan. Tippe auf einen Tag. Kein Einkauf, kein
-              Gastro, keine Gästenamen.
-            </p>
-          ) : null}
           {state?.sampleMode ? (
             <p className="mt-1.5 text-sm text-[var(--gold)]">
               Beispieldaten (lokal)
@@ -982,6 +996,26 @@ export default function RozpisApp({
         </div>
         <CountdownCorner countdown={countdown} onLock={lockEditing} />
       </header>
+
+      {isViewer && !tipDismissed ? (
+        <div className="tip-strip anim-rise mb-3" role="status">
+          <div className="tip-strip-body">
+            <p className="tip-strip-title">So liest du den Plan</p>
+            <p className="tip-strip-text">
+              Tippe auf einen Tag → wer arbeitet, wer frei hat. Demo = nur
+              ansehen, nichts speichern.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="tip-strip-dismiss"
+            onClick={dismissTip}
+            aria-label="Hinweis schließen"
+          >
+            Verstanden
+          </button>
+        </div>
+      ) : null}
 
       {canEdit ? (
         <nav className="action-grid anim-rise mb-3" aria-label="Aktionen">
@@ -1258,23 +1292,43 @@ export default function RozpisApp({
       </section>
 
       {!loading && (state?.people.length ?? 0) === 0 ? (
-        <div className="surface-quiet mt-3 px-4 py-3 text-sm text-[var(--ink-soft)]">
+        <section className="onboard-panel anim-rise mt-4" aria-label="Erste Schritte">
+          <p className="onboard-kicker">Erste Schritte</p>
+          <h3 className="onboard-title">Dein Betrieb ist leer — so startest du</h3>
           {isAdmin ? (
-            <>
-              Noch keine Kollegen. Tippe auf{" "}
-              <button
-                type="button"
-                className="font-semibold text-[var(--gold)] underline"
-                onClick={() => setModal({ type: "people" })}
-              >
-                Team
-              </button>
-              .
-            </>
+            <ol className="onboard-steps">
+              <li>
+                <button
+                  type="button"
+                  className="onboard-step-btn"
+                  onClick={() => setModal({ type: "people" })}
+                >
+                  1. Team anlegen
+                </button>
+                <span className="onboard-step-hint">
+                  Kollegen + Login-Codes unter Team.
+                </span>
+              </li>
+              <li>
+                <span className="onboard-step-label">2. Tag antippen</span>
+                <span className="onboard-step-hint">
+                  Schicht setzen — Öffnungszeiten sind schon drin.
+                </span>
+              </li>
+              <li>
+                <span className="onboard-step-label">3. Link teilen</span>
+                <span className="onboard-step-hint">
+                  Jeder öffnet denselben Link und loggt sich mit seinem Code
+                  ein.
+                </span>
+              </li>
+            </ol>
           ) : (
-            <>Noch keine Kollegen. Admin muss das Team anlegen.</>
+            <p className="mt-2 text-sm text-[var(--ink-soft)]">
+              Noch keine Kollegen. Admin muss das Team anlegen.
+            </p>
           )}
-        </div>
+        </section>
       ) : null}
 
       <section className="anim-rise mt-4 surface-quiet p-4">
@@ -1366,6 +1420,7 @@ export default function RozpisApp({
             isAdmin={isAdmin}
             busy={busy}
             unlocked={unlocked}
+            readOnly={isViewer || !canEdit}
             hoursCfg={hoursCfg}
             onClose={() => setModal(null)}
             onSave={saveShift}
@@ -1522,6 +1577,7 @@ function DayModal({
   isAdmin,
   busy,
   unlocked,
+  readOnly,
   hoursCfg,
   onClose,
   onSave,
@@ -1538,6 +1594,7 @@ function DayModal({
   isAdmin: boolean;
   busy: boolean;
   unlocked: boolean;
+  readOnly: boolean;
   hoursCfg: typeof DEFAULT_OPENING_HOURS;
   onClose: () => void;
   onSave: (input: {
@@ -1558,6 +1615,10 @@ function DayModal({
     : people.filter((p) => p.id === who?.id);
   const hours = openingHoursFor(date, hoursCfg);
   const closed = isClosedDay(date, hoursCfg);
+  const guestTotal = reservations.reduce(
+    (s, r) => s + Number(r.guest_count || 0),
+    0,
+  );
   const [personId, setPersonId] = useState(initialPerson?.id ?? 0);
   const [start, setStart] = useState(
     mine?.start_time ?? hours?.start ?? "16:00",
@@ -1585,14 +1646,15 @@ function DayModal({
         <div className="mb-4 flex items-start justify-between gap-3">
           <div>
             <h3 id="day-title" className="section-title text-2xl">
-              Tag {formatDayAt(date)}
+              {formatDayAt(date)}
             </h3>
             <p className="text-sm text-[var(--ink-soft)]">
               {closed
-                ? "Montag — Restaurant geschlossen."
+                ? "Geschlossen."
                 : hours
-                  ? `Öffnungszeiten ${hours.start}–${hours.end}. Schicht setzen oder ändern.`
-                  : "Schicht / Arbeitszeit setzen oder ändern."}
+                  ? `Öffnung ${hours.start}–${hours.end}`
+                  : "Tagesübersicht"}
+              {readOnly ? " · nur Ansicht" : ""}
             </p>
           </div>
           <button type="button" className="btn btn-ghost px-3" onClick={onClose}>
@@ -1600,164 +1662,182 @@ function DayModal({
           </button>
         </div>
 
-        <div className="mb-4 space-y-2">
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-xs font-semibold uppercase tracking-wide text-[var(--ink-soft)]">
-              Reservierungen (
-              {reservations.reduce((s, r) => s + Number(r.guest_count || 0), 0)}{" "}
-              Gäste)
+        <div className="day-sheet-block mb-4">
+          <p className="day-sheet-label">Wer arbeitet</p>
+          {shifts.length === 0 ? (
+            <p className="text-sm text-[var(--ink-soft)]">
+              {closed ? "Ruhetag — keine Schichten." : "Noch keine Schichten."}
             </p>
-            <button
-              type="button"
-              className="btn btn-primary px-3 py-1.5 text-xs"
-              disabled={!unlocked || busy}
-              onClick={onAddReservation}
-            >
-              + Res.
-            </button>
+          ) : (
+            <ul className="day-sheet-list">
+              {shifts.map((s) => (
+                <li key={s.id} className="day-sheet-row">
+                  <span
+                    className="day-sheet-name"
+                    style={{ color: s.person_color || undefined }}
+                  >
+                    {s.person_name}
+                  </span>
+                  <span className="day-sheet-time">
+                    {s.start_time}–{s.end_time}
+                  </span>
+                  {!readOnly && (isAdmin || s.person_id === who?.id) ? (
+                    <button
+                      type="button"
+                      className="day-sheet-delete"
+                      onClick={() => onDeleteShift(s.id)}
+                      disabled={busy}
+                    >
+                      Löschen
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {leave.length > 0 ? (
+          <div className="day-sheet-block mb-4">
+            <p className="day-sheet-label">Frei / Abwesend</p>
+            <ul className="day-sheet-list">
+              {leave.map((l) => {
+                const kind = l.leave_type ?? "free_day";
+                const colors = LEAVE_TYPE_COLORS[kind];
+                return (
+                  <li
+                    key={l.id}
+                    className="day-sheet-row day-sheet-leave"
+                    style={{
+                      background: colors.bg,
+                      borderColor: colors.border,
+                      color: colors.fg,
+                    }}
+                  >
+                    <span className="day-sheet-name">{l.person_name}</span>
+                    <span className="day-sheet-time">
+                      {LEAVE_TYPE_AT[kind]} · {STATUS_AT[l.status]}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : null}
+
+        <div className="day-sheet-block mb-4">
+          <div className="flex items-center justify-between gap-2">
+            <p className="day-sheet-label">
+              Reservierungen
+              {guestTotal > 0 ? ` · ${guestTotal} Gäste` : ""}
+            </p>
+            {!readOnly ? (
+              <button
+                type="button"
+                className="btn btn-primary px-3 py-1.5 text-xs"
+                disabled={!unlocked || busy}
+                onClick={onAddReservation}
+              >
+                + Res.
+              </button>
+            ) : null}
           </div>
           {reservations.length === 0 ? (
             <p className="text-sm text-[var(--ink-soft)]">Keine Reservierungen.</p>
           ) : (
-            reservations.map((r) => (
-              <div
-                key={r.id}
-                className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-sm"
-                style={{
-                  background: "var(--reserve-soft)",
-                  borderColor:
-                    "color-mix(in srgb, var(--reserve) 45%, transparent)",
-                }}
-              >
-                <span>
-                  <strong>{r.guest_name.trim() || "Reservierung"}</strong> ·{" "}
-                  {r.reservation_time} · {r.guest_count} Gäste
-                  {r.note ? ` · ${r.note}` : ""}
-                </span>
-                <button
-                  type="button"
-                  className="text-xs font-semibold text-[var(--leave)] underline"
-                  onClick={() => onDeleteReservation(r.id)}
-                  disabled={busy || !unlocked}
-                >
-                  Löschen
-                </button>
-              </div>
-            ))
+            <ul className="day-sheet-list">
+              {reservations.map((r) => (
+                <li key={r.id} className="day-sheet-row day-sheet-res">
+                  <span className="day-sheet-name">
+                    {r.guest_name.trim() || "Reservierung"}
+                  </span>
+                  <span className="day-sheet-time">
+                    {r.reservation_time} · {r.guest_count} Gäste
+                  </span>
+                  {!readOnly ? (
+                    <button
+                      type="button"
+                      className="day-sheet-delete"
+                      onClick={() => onDeleteReservation(r.id)}
+                      disabled={busy || !unlocked}
+                    >
+                      Löschen
+                    </button>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
           )}
         </div>
 
-        {shifts.length || leave.length ? (
-          <div className="mb-4 space-y-2">
-            {shifts.map((s) => (
-              <div
-                key={s.id}
-                className="flex items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-white/[0.05] px-3 py-2 text-sm"
-              >
-                <span>
-                  <strong style={{ color: s.person_color }}>{s.person_name}</strong>{" "}
-                  {s.start_time}–{s.end_time}
-                  {s.note ? ` · ${s.note}` : ""}
-                </span>
-                {isAdmin || s.person_id === who?.id ? (
-                  <button
-                    type="button"
-                    className="text-xs font-semibold text-[var(--leave)] underline"
-                    onClick={() => onDeleteShift(s.id)}
-                    disabled={busy}
-                  >
-                    Löschen
-                  </button>
-                ) : null}
-              </div>
-            ))}
-            {leave.map((l) => {
-              const kind = l.leave_type ?? "free_day";
-              const colors = LEAVE_TYPE_COLORS[kind];
-              return (
-                <div
-                  key={l.id}
-                  className="rounded-xl border px-3 py-2 text-sm"
-                  style={{
-                    background: colors.bg,
-                    borderColor: colors.border,
-                    color: colors.fg,
-                  }}
-                >
-                  <strong>{l.person_name}</strong> — {LEAVE_TYPE_AT[kind]} (
-                  {STATUS_AT[l.status]})
-                  {l.note ? ` · ${l.note}` : ""}
-                </div>
-              );
-            })}
-          </div>
+        {readOnly ? (
+          <button type="button" className="btn btn-ghost w-full" onClick={onClose}>
+            Schließen
+          </button>
         ) : (
-          <p className="mb-4 text-sm text-[var(--ink-soft)]">
-            Noch keine Schichten oder Abwesenheiten.
-          </p>
-        )}
-
-        <form
-          className="space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void onSave({
-              person_id: personId,
-              work_date: date,
-              start_time: start,
-              end_time: end,
-              note,
-            });
-          }}
-        >
-          <label className="block text-sm font-semibold">
-            Person
-            <select
-              className="field mt-1"
-              value={personId}
-              onChange={(e) => setPersonId(Number(e.target.value))}
-              disabled={!isAdmin}
-            >
-              {(editablePeople.length ? editablePeople : people).map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <fieldset className="space-y-3">
-            <legend className="text-sm font-semibold">Arbeitszeit</legend>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <TimeWheelPicker
-                label="Von"
-                value={start}
-                onChange={setStart}
+          <form
+            className="space-y-3 border-t border-[var(--line)] pt-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void onSave({
+                person_id: personId,
+                work_date: date,
+                start_time: start,
+                end_time: end,
+                note,
+              });
+            }}
+          >
+            <p className="day-sheet-label">Schicht setzen / ändern</p>
+            <label className="block text-sm font-semibold">
+              Person
+              <select
+                className="field mt-1"
+                value={personId}
+                onChange={(e) => setPersonId(Number(e.target.value))}
+                disabled={!isAdmin}
+              >
+                {(editablePeople.length ? editablePeople : people).map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <fieldset className="space-y-3">
+              <legend className="text-sm font-semibold">Arbeitszeit</legend>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <TimeWheelPicker
+                  label="Von"
+                  value={start}
+                  onChange={setStart}
+                />
+                <TimeWheelPicker label="Bis" value={end} onChange={setEnd} />
+              </div>
+            </fieldset>
+            <label className="block text-sm font-semibold">
+              Notiz
+              <input
+                className="field mt-1"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="optional"
               />
-              <TimeWheelPicker label="Bis" value={end} onChange={setEnd} />
+            </label>
+            <div className="flex flex-wrap gap-2 pt-1">
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={busy || !personId}
+              >
+                Arbeitszeit speichern
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={onClose}>
+                Schließen
+              </button>
             </div>
-          </fieldset>
-          <label className="block text-sm font-semibold">
-            Notiz
-            <input
-              className="field mt-1"
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="optional"
-            />
-          </label>
-          <div className="flex flex-wrap gap-2 pt-1">
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={busy || !personId}
-            >
-              Arbeitszeit speichern
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={onClose}>
-              Schließen
-            </button>
-          </div>
-        </form>
+          </form>
+        )}
       </div>
     </div>
   );

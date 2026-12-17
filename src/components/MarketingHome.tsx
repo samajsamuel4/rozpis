@@ -67,7 +67,7 @@ export default function MarketingHome() {
             </Link>
           </div>
           <p className="mt-3 text-sm text-[#6b675e]">
-            Demo = nur Kalender ansehen · Trial gratis · keine Karte nötig
+            Demo = nur Kalender ansehen · Tippe auf einen Tag · Trial gratis
           </p>
         </section>
 
