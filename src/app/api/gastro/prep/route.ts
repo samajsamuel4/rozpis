@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAccess, requireMutate } from "@/lib/access";
+import { requireMemberAccess, requireMutate } from "@/lib/access";
 import { sql } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export type PrepTask = {
 };
 
 export async function GET(request: NextRequest) {
-  const auth = await requireAccess(request);
+  const auth = await requireMemberAccess(request);
   if (!auth.ok) return auth.response;
 
   const items = await sql<PrepTask>(

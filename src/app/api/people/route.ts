@@ -4,8 +4,8 @@ import {
   isAdmin,
   loginCodeTakenByOther,
   MIN_STAFF_CODE_LENGTH,
-  requireAccess,
   requireAdmin,
+  requireMemberAccess,
   verifyLoginCode,
 } from "@/lib/access";
 import { sql } from "@/lib/db";
@@ -72,7 +72,7 @@ async function parseLoginCode(
 }
 
 export async function GET(request: NextRequest) {
-  const auth = await requireAccess(request);
+  const auth = await requireMemberAccess(request);
   if (!auth.ok) return auth.response;
 
   const people = await sql<Person>(

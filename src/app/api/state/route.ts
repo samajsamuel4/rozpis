@@ -49,7 +49,18 @@ export async function GET(request: NextRequest) {
   const isViewer = auth.session.role === "viewer";
   const people = admin
     ? peopleRaw
-    : peopleRaw.map((p) => ({ ...p, has_login_code: undefined }));
+    : peopleRaw.map((p) => ({
+        ...p,
+        has_login_code: undefined,
+        // Demo: first names only, no work-hour defaults.
+        ...(isViewer
+          ? {
+              name: p.name.split(/\s+/)[0] || p.name,
+              work_start: "",
+              work_end: "",
+            }
+          : {}),
+      }));
 
   // Seed missing default shifts only for admins, in small batches,
   // so anonymous/authenticated reads cannot trigger heavy writes.
@@ -63,7 +74,7 @@ export async function GET(request: NextRequest) {
     );
   }
 
-  const shifts = await sql<Shift>(
+  const shiftsRaw = await sql<Shift>(
     `select s.id, s.person_id, s.work_date::text as work_date,
             s.start_time, s.end_time, s.note,
             p.name as person_name, p.color as person_color
@@ -74,8 +85,15 @@ export async function GET(request: NextRequest) {
      order by s.work_date, s.start_time, p.name`,
     [start, end, restaurant.id],
   );
+  const shifts = isViewer
+    ? shiftsRaw.map((s) => ({
+        ...s,
+        note: "",
+        person_name: (s.person_name || "").split(/\s+/)[0] || s.person_name,
+      }))
+    : shiftsRaw;
 
-  const leave = await sql<LeaveRequest>(
+  const leaveRaw = await sql<LeaveRequest>(
     `select l.id, l.person_id, l.start_date::text as start_date,
             l.end_date::text as end_date, l.note, l.status,
             coalesce(l.leave_type, 'free_day') as leave_type,
@@ -90,6 +108,13 @@ export async function GET(request: NextRequest) {
      order by l.start_date, p.name`,
     [start, end, restaurant.id],
   );
+  const leave = isViewer
+    ? leaveRaw.map((l) => ({
+        ...l,
+        note: "",
+        person_name: (l.person_name || "").split(/\s+/)[0] || l.person_name,
+      }))
+    : leaveRaw;
 
   const reservationsRaw = await sql<Reservation>(
     `select id, reservation_date::text as reservation_date,
@@ -101,17 +126,11 @@ export async function GET(request: NextRequest) {
      order by reservation_date, reservation_time, guest_name`,
     [start, end, restaurant.id],
   );
-  // Public demo viewers see counts/times, not guest names or notes.
-  const reservations = isViewer
-    ? reservationsRaw.map((r) => ({
-        ...r,
-        guest_name: "Gast",
-        note: "",
-      }))
-    : reservationsRaw;
+  // Public demo: only occupancy totals — no guest names/notes/rows.
+  const reservations = isViewer ? [] : reservationsRaw;
 
   const reservationTotals: ReservationDayTotal[] = [];
-  for (const r of reservations) {
+  for (const r of isViewer ? reservationsRaw : reservations) {
     const date = r.reservation_date;
     const existing = reservationTotals.find((t) => t.date === date);
     if (existing) {

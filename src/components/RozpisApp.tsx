@@ -970,7 +970,8 @@ export default function RozpisApp({
           </h1>
           {isViewer ? (
             <p className="mt-2 max-w-sm text-sm leading-relaxed text-[var(--ink-soft)]">
-              Demo — nur ansehen. Tippe auf einen Tag im Kalender.
+              Demo — nur Dienstplan. Tippe auf einen Tag. Kein Einkauf, kein
+              Gastro, keine Gästenamen.
             </p>
           ) : null}
           {state?.sampleMode ? (

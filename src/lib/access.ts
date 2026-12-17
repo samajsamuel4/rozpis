@@ -25,7 +25,7 @@ export const MIN_STAFF_CODE_LENGTH = 8;
 /** @deprecated Use MIN_ADMIN_CODE_LENGTH / MIN_STAFF_CODE_LENGTH. */
 export const MIN_CODE_LENGTH = MIN_ADMIN_CODE_LENGTH;
 /** Non-secret build stamp for deploy freshness. */
-export const ACCESS_BUILD = "2026-12-15-competitor-ux-r8";
+export const ACCESS_BUILD = "2026-12-17-demo-tight-r9";
 const SIGNUP_WINDOW_MS = 60 * 60 * 1000;
 const SIGNUP_MAX = 2;
 const SIGNUP_GLOBAL_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -688,7 +688,7 @@ async function authenticate(
   return { ok: true, session, restaurant };
 }
 
-/** Authenticated read (schedule / shopping). */
+/** Authenticated read (schedule). Viewers OK for public Fitz demo. */
 export async function requireAccess(
   request: NextRequest,
 ): Promise<AuthOk | AuthFail> {
@@ -696,6 +696,27 @@ export async function requireAccess(
     mutate: false,
     missingCodeError: "Sitzung abgelaufen — bitte erneut anmelden.",
   });
+}
+
+/**
+ * Team reads (shopping, gastro, people roster details).
+ * Public demo viewers are blocked — schedule-only showcase.
+ */
+export async function requireMemberAccess(
+  request: NextRequest,
+): Promise<AuthOk | AuthFail> {
+  const result = await requireAccess(request);
+  if (!result.ok) return result;
+  if (result.session.role === "viewer") {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        { error: "Demo zeigt nur den Dienstplan." },
+        { status: 403 },
+      ),
+    };
+  }
+  return result;
 }
 
 /**
